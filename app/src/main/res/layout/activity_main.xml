@@ -12,108 +12,108 @@
         android:layout_height="wrap_content" android:orientation="vertical"
         android:layout_gravity="top" android:background="@color/bar">
         <LinearLayout android:id="@+id/menuCard" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginTop="4dp" android:layout_marginBottom="8dp"
+            android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginTop="2dp" android:layout_marginBottom="4dp"
             android:orientation="vertical" android:background="@drawable/bg_menu_card">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:gravity="center_vertical"
-                android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingTop="6dp" android:paddingBottom="4dp">
-                <ImageView android:id="@+id/backBtn" android:layout_width="44dp" android:layout_height="44dp"
-                    android:padding="10dp" android:src="@drawable/ic_back" android:tint="@color/txt"
+                android:paddingStart="5dp" android:paddingEnd="5dp" android:paddingTop="4dp" android:paddingBottom="3dp">
+                <ImageView android:id="@+id/backBtn" android:layout_width="32dp" android:layout_height="32dp"
+                    android:padding="7dp" android:src="@drawable/ic_back" android:tint="@color/txt"
                     android:background="@drawable/bg_icon_btn" android:contentDescription="뒤로" />
                 <LinearLayout android:id="@+id/urlPill" android:layout_width="0dp" android:layout_weight="1"
-                    android:layout_height="44dp" android:layout_marginStart="4dp" android:layout_marginEnd="4dp"
+                    android:layout_height="32dp" android:layout_marginStart="4dp" android:layout_marginEnd="4dp"
                     android:orientation="horizontal" android:gravity="center_vertical"
-                    android:paddingStart="14dp" android:paddingEnd="6dp" android:background="@drawable/bg_field">
-                    <ImageView android:id="@+id/urlLock" android:layout_width="16dp" android:layout_height="16dp"
+                    android:paddingStart="10dp" android:paddingEnd="6dp" android:background="@drawable/bg_field">
+                    <ImageView android:id="@+id/urlLock" android:layout_width="13dp" android:layout_height="13dp"
                         android:src="@drawable/ic_lock" android:tint="@color/txt3" android:importantForAccessibility="no" />
                     <EditText android:id="@+id/urlInput" android:layout_width="0dp" android:layout_weight="1"
                         android:layout_height="match_parent" android:background="@null" android:hint="웹 주소 입력"
                         android:inputType="textUri" android:imeOptions="actionGo|flagNoExtractUi" android:singleLine="true" android:ellipsize="end" android:gravity="center_vertical"
-                        android:textSize="14sp" android:textColor="@color/txt" android:textColorHint="@color/txt3"
-                        android:paddingStart="8dp" android:paddingEnd="8dp" android:selectAllOnFocus="true" />
+                        android:textSize="13sp" android:textColor="@color/txt" android:textColorHint="@color/txt3"
+                        android:paddingStart="6dp" android:paddingEnd="6dp" android:selectAllOnFocus="true" />
                 </LinearLayout>
-                <ImageView android:id="@+id/goBtn" android:layout_width="44dp" android:layout_height="44dp"
-                    android:padding="10dp" android:src="@drawable/ic_go" android:tint="@color/on_accent"
+                <ImageView android:id="@+id/goBtn" android:layout_width="32dp" android:layout_height="32dp"
+                    android:padding="7dp" android:src="@drawable/ic_go" android:tint="@color/on_accent"
                     android:background="@drawable/bg_icon_accent" android:contentDescription="이동" />
             </LinearLayout>
             <View android:layout_width="match_parent" android:layout_height="1dp"
                 android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:background="@color/outline" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+            <LinearLayout android:layout_width="match_parent" android:layout_height="40dp"
                 android:orientation="horizontal" android:gravity="center_vertical"
                 android:paddingStart="5dp" android:paddingEnd="5dp"
-                android:paddingTop="4dp" android:paddingBottom="4dp">
+                android:paddingTop="2dp" android:paddingBottom="2dp">
             <!-- 그룹 1: 보관함 (북마크 · 기록) -->
             <LinearLayout android:id="@+id/bookmarkBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
                 android:background="@drawable/bg_action">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                <ImageView android:layout_width="16dp" android:layout_height="16dp"
                     android:src="@drawable/ic_bookmark" android:tint="@color/action_content" android:importantForAccessibility="no" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                    android:text="북마크" android:textSize="10.5sp" android:textColor="@color/action_content"
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                    android:text="북마크" android:textSize="9.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
             <LinearLayout android:id="@+id/historyBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
                 android:background="@drawable/bg_action">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                <ImageView android:layout_width="16dp" android:layout_height="16dp"
                     android:src="@drawable/ic_history" android:tint="@color/action_content" android:importantForAccessibility="no" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                    android:text="기록" android:textSize="10.5sp" android:textColor="@color/action_content"
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                    android:text="기록" android:textSize="9.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
-            <View android:layout_width="1dp" android:layout_height="24dp"
+            <View android:layout_width="1dp" android:layout_height="18dp"
                 android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:background="@color/outline" />
             <!-- 그룹 2: 보기·이동 (두쪽 · 맨위로) -->
             <LinearLayout android:id="@+id/twoBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
                 android:background="@drawable/bg_action">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                <ImageView android:layout_width="16dp" android:layout_height="16dp"
                     android:src="@drawable/ic_columns" android:tint="@color/action_content" android:importantForAccessibility="no" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                    android:text="두쪽" android:textSize="10.5sp" android:textColor="@color/action_content"
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                    android:text="두쪽" android:textSize="9.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
             <LinearLayout android:id="@+id/topBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
                 android:background="@drawable/bg_action">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                <ImageView android:layout_width="16dp" android:layout_height="16dp"
                     android:src="@drawable/ic_top" android:tint="@color/action_content" android:importantForAccessibility="no" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                    android:text="맨위로" android:textSize="10.5sp" android:textColor="@color/action_content"
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                    android:text="맨위로" android:textSize="9.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
-            <View android:layout_width="1dp" android:layout_height="24dp"
+            <View android:layout_width="1dp" android:layout_height="18dp"
                 android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:background="@color/outline" />
             <!-- 그룹 3: 도구·설정 (버튼 · 설정) -->
             <LinearLayout android:id="@+id/editBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
                 android:background="@drawable/bg_action">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                <ImageView android:layout_width="16dp" android:layout_height="16dp"
                     android:src="@drawable/ic_move" android:tint="@color/action_content" android:importantForAccessibility="no" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                    android:text="버튼" android:textSize="10.5sp" android:textColor="@color/action_content"
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                    android:text="버튼" android:textSize="9.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
             <LinearLayout android:id="@+id/settingsBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
                 android:background="@drawable/bg_action">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                <ImageView android:layout_width="16dp" android:layout_height="16dp"
                     android:src="@drawable/ic_settings" android:tint="@color/action_content" android:importantForAccessibility="no" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
-                    android:text="설정" android:textSize="10.5sp" android:textColor="@color/action_content"
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                    android:text="설정" android:textSize="9.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
             </LinearLayout>
             <View android:layout_width="match_parent" android:layout_height="1dp"
                 android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:background="@color/outline" />
             <!-- 3행: 가로 스크롤 멀티 탭 바 + 탭 추가(+) 버튼 -->
-            <LinearLayout android:layout_width="match_parent" android:layout_height="44dp"
+            <LinearLayout android:layout_width="match_parent" android:layout_height="34dp"
                 android:orientation="horizontal" android:gravity="center_vertical"
                 android:paddingStart="6dp" android:paddingEnd="6dp">
                 <HorizontalScrollView android:id="@+id/tabScroll" android:layout_width="0dp" android:layout_weight="1"
@@ -121,8 +121,8 @@
                     <LinearLayout android:id="@+id/tabRow" android:layout_width="wrap_content" android:layout_height="match_parent"
                         android:orientation="horizontal" android:gravity="center_vertical" />
                 </HorizontalScrollView>
-                <ImageView android:id="@+id/addTabBtn" android:layout_width="34dp" android:layout_height="34dp"
-                    android:layout_marginStart="4dp" android:padding="7dp"
+                <ImageView android:id="@+id/addTabBtn" android:layout_width="26dp" android:layout_height="26dp"
+                    android:layout_marginStart="4dp" android:padding="5dp"
                     android:src="@drawable/ic_add" android:tint="@color/accent"
                     android:background="@drawable/bg_icon_btn" android:contentDescription="탭 추가" />
             </LinearLayout>

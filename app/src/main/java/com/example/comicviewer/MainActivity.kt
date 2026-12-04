@@ -157,6 +157,11 @@ class MainActivity : Activity() {
         nextBtn = findViewById(R.id.nextBtn)
         tabScroll = findViewById(R.id.tabScroll)
         tabRow = findViewById(R.id.tabRow)
+        topBar.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
+            if (!full && menuAnim?.isRunning != true && b - t != ob - ot) {
+                web.translationY = (b - t).toFloat()
+            }
+        }
 
         applyKeepOn()
         initScrollBar()
@@ -352,7 +357,7 @@ class MainActivity : Activity() {
                 }
                 chip.addView(close, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(2) })
             }
-            tabRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) })
+            tabRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)).apply { marginEnd = dp(5) })
             if (isAct) activeChip = chip
         }
         activeChip?.let { c -> tabScroll.post { tabScroll.smoothScrollTo((c.left - dp(24)).coerceAtLeast(0), 0) } }
@@ -741,22 +746,30 @@ class MainActivity : Activity() {
                 val ty = it.animatedValue as Float
                 topBar.translationY = ty - h
                 topBar.alpha = (ty / h).coerceIn(0f, 1f)
+                web.translationY = ty
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(a: Animator) { cancelled = true }
-                override fun onAnimationEnd(a: Animator) { if (!cancelled && full) topBar.visibility = View.GONE }
+                override fun onAnimationEnd(a: Animator) {
+                    if (!cancelled && full) {
+                        topBar.visibility = View.GONE
+                        web.translationY = 0f
+                    }
+                }
             })
             start()
         }
         applySystemBars(v)
     }
 
-    private fun visTop(fullState: Boolean = full): Int =
-        if (fullState) 0 else if (!full && topBar.height > 0) topBar.height else menuHeightPx()
+    private fun visTop(fullState: Boolean = full): Int = 0
 
-    private fun visibleH(fullState: Boolean = full): Int =
-        if (fullState) web.height else (web.height - visTop(fullState) - navInset).coerceAtLeast(1)
+    private fun visibleH(fullState: Boolean = full): Int {
+        if (fullState) return web.height
+        val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
+        return (web.height - barH - navInset).coerceAtLeast(1)
+    }
 
     private var atBottomShown = false
     private fun atBottom() = web.contentHeight > 0 && web.scrollY > 0 &&
