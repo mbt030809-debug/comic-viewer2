@@ -190,6 +190,9 @@
         <ImageView android:id="@+id/downBtn" android:layout_width="52dp" android:layout_height="52dp"
             android:padding="9dp" android:scaleType="fitCenter" android:src="@drawable/ic_scroll_down"
             android:contentDescription="아래로" />
+        <ImageView android:id="@+id/videoBtn" android:layout_width="52dp" android:layout_height="52dp"
+            android:padding="9dp" android:scaleType="fitCenter" android:src="@drawable/ic_video"
+            android:contentDescription="영상 전체화면" />
     </FrameLayout>
 
     <FrameLayout android:id="@+id/scrollTrack" android:layout_width="32dp" android:layout_height="match_parent"

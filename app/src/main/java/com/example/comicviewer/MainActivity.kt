@@ -7,8 +7,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -27,6 +29,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -62,6 +65,7 @@ import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
 import com.example.comicviewer.ui.RegionEditor
 import com.example.comicviewer.ui.Sheets
+import com.example.comicviewer.ui.VideoLayer
 import com.example.comicviewer.ui.col
 import com.example.comicviewer.ui.dp
 import java.io.ByteArrayInputStream
@@ -221,6 +225,10 @@ class MainActivity : Activity() {
                 adStore.syncHost(host, urlsJson)
             }
             @JavascriptInterface
+            fun videoResult(ok: Boolean) {
+                if (!ok) runOnUiThread { Toast.makeText(this@MainActivity, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
+            }
+            @JavascriptInterface
             fun setAdMode(on: Boolean) {
                 runOnUiThread {
                     adBlockMode = on
@@ -238,6 +246,19 @@ class MainActivity : Activity() {
                     v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
                 }
             }
+            override fun onShowCustomView(view: View, cb: CustomViewCallback) {
+                if (videoView != null) { cb.onCustomViewHidden(); return }
+                videoView = view; videoCb = cb
+                prevOrientation = requestedOrientation
+                requestedOrientation = videoOrientation()
+                view.setBackgroundColor(Color.BLACK)
+                val layer = VideoLayer(this@MainActivity) { sec -> seekVideo(sec) }
+                layer.addView(view, ViewGroup.LayoutParams(-1, -1))
+                videoLayer = layer
+                (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
+                applySystemBars(true)
+            }
+            override fun onHideCustomView() { exitVideo() }
             override fun onReceivedTitle(v: WebView, t: String?) {
                 titleFresh = true
                 if (tabStore.updateActive(title = t)) renderTabs()
@@ -317,6 +338,7 @@ class MainActivity : Activity() {
         autoBtn.setOnClickListener { applyAuto(!auto) }
         nextBtn.setOnClickListener { goNext() }
         findViewById<View>(R.id.downBtn).setOnClickListener { pageScroll(1) }
+        findViewById<View>(R.id.videoBtn).setOnClickListener { enterVideoFullscreen() }
         findViewById<View>(R.id.topBtn).setOnClickListener { pageAnim?.cancel(); applyAuto(false); web.scrollTo(0, 0) }
         findViewById<View>(R.id.addTabBtn).setOnClickListener { addTab() }
     }
@@ -398,7 +420,40 @@ class MainActivity : Activity() {
         injectScript()
     }
 
+    private var videoView: View? = null
+    private var videoLayer: VideoLayer? = null
+
+    private fun videoOrientation() = when (prefs.videoOrient) {
+        1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        2 -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    /** 페이지에서 가장 큰 <video>를 찾아 전체화면 요청 */
+    private fun enterVideoFullscreen() {
+        web.evaluateJavascript(WebScripts.VIDEO_FULLSCREEN, null)
+    }
+
+    private fun seekVideo(sec: Int) {
+        web.evaluateJavascript(WebScripts.videoSeek(sec), null)
+    }
+    private var videoCb: WebChromeClient.CustomViewCallback? = null
+    private var prevOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+    /** 웹 영상 전체화면 종료: 커스텀 뷰 제거, 방향·시스템 바 복원 */
+    private fun exitVideo(): Boolean {
+        val v = videoView ?: return false
+        (window.decorView as ViewGroup).removeView(videoLayer)
+        videoLayer = null
+        videoView = null
+        videoCb?.onCustomViewHidden(); videoCb = null
+        requestedOrientation = prevOrientation
+        applySystemBars(full)
+        return true
+    }
+
     override fun onDestroy() {
+        exitVideo()
         tickRunnable?.let { track.removeCallbacks(it) }
         activeDialog?.dismiss()
         activeDialog = null
@@ -435,6 +490,7 @@ class MainActivity : Activity() {
 
     @Deprecated("")
     override fun onBackPressed() {
+        if (exitVideo()) return
         if (regionEditor.close()) return
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
@@ -502,7 +558,7 @@ class MainActivity : Activity() {
     }
 
     // ---- 플로팅 버튼 ----
-    private fun floatBtns(): List<View> = listOf(R.id.autoBtn, R.id.downBtn).map { findViewById<View>(it) }
+    private fun floatBtns(): List<View> = listOf(R.id.autoBtn, R.id.downBtn, R.id.videoBtn).map { findViewById<View>(it) }
 
     private fun applyBtnSize() {
         val px = (prefs.btnSize * density).toInt()
@@ -1182,6 +1238,7 @@ class MainActivity : Activity() {
                 onBtnSizeChanged = { applyBtnSize() },
                 onBtnAlphaChanged = { applyBtnAlpha() },
                 onResetBtns = { resetBtnPositions() },
+                onVideoOrientChanged = { if (videoView != null) requestedOrientation = videoOrientation() },
                 onOpenAdBlocker = {
                     appHandler.postDelayed({
                         injectScript(); setFull(true)

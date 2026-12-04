@@ -71,6 +71,11 @@ class AppPrefs(context: Context) {
         get() = raw.getInt("ratio2", 100)
         set(v) = raw.edit().putInt("ratio2", v).apply()
 
+    /** 영상 전체화면 방향: 0=가로 고정, 1=세로 고정, 2=자동 회전 */
+    var videoOrient: Int
+        get() = raw.getInt("videoOrient", 0)
+        set(v) = raw.edit().putInt("videoOrient", v).apply()
+
     var btnSize: Int
         get() = raw.getInt("btnSize", 52)
         set(v) = raw.edit().putInt("btnSize", v).apply()

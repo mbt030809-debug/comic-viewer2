@@ -182,6 +182,7 @@ object Sheets {
         val onBtnSizeChanged: () -> Unit,
         val onBtnAlphaChanged: () -> Unit,
         val onResetBtns: () -> Unit,
+        val onVideoOrientChanged: () -> Unit,
         val onOpenAdBlocker: () -> Unit,
         val onDismiss: (needReload: Boolean, needInject: Boolean) -> Unit
     )
@@ -312,7 +313,8 @@ object Sheets {
         }
 
         /** 값 칩이 오른쪽에 붙는 한 줄 액션 행 */
-        fun actionRow(t: String, chip: String? = null, onClick: () -> Unit) {
+        fun actionRow(t: String, chip: String? = null, onClick: () -> Unit): TextView? {
+            var chipView: TextView? = null
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = activity.dp(48); setPadding(activity.dp(4), 0, activity.dp(4), 0)
@@ -321,15 +323,17 @@ object Sheets {
             }
             row.addView(TextView(activity).apply { text = t; textSize = 14.5f; setTextColor(activity.col(R.color.txt)) }, LinearLayout.LayoutParams(0, wrap, 1f))
             if (chip != null) {
-                row.addView(TextView(activity).apply {
+                chipView = TextView(activity).apply {
                     text = chip; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(activity.col(R.color.accent))
                     setBackgroundResource(R.drawable.bg_chip); setPadding(activity.dp(10), activity.dp(3), activity.dp(10), activity.dp(3))
-                })
+                }
+                row.addView(chipView)
             }
             row.addView(ImageView(activity).apply {
                 setImageResource(R.drawable.ic_chevron); rotation = -90f; imageTintList = tint(activity.col(R.color.txt3))
             }, LinearLayout.LayoutParams(activity.dp(18), activity.dp(18)).apply { marginStart = activity.dp(6) })
             cur.addView(row, LinearLayout.LayoutParams(match, wrap))
+            return chipView
         }
 
         // 1. 화면: 두쪽 보기 · 너비 · 표시 보조
@@ -393,6 +397,13 @@ object Sheets {
             bar("버튼 크기", 32, 96, prefs.btnSize, { "${it}dp" }) { prefs.btnSize = it; cb.onBtnSizeChanged() }
             bar("버튼 투명도", 20, 100, prefs.btnAlpha, { "$it%" }) { prefs.btnAlpha = it; cb.onBtnAlphaChanged() }
             actionRow("버튼 위치 초기화") { cb.onResetBtns() }
+            divider()
+            val orients = listOf("가로 고정", "세로 고정", "자동 회전")
+            lateinit var orientChip: TextView
+            orientChip = actionRow("영상 화면 방향", orients[prefs.videoOrient.coerceIn(0, 2)]) {
+                prefs.videoOrient = (prefs.videoOrient + 1) % orients.size
+                orientChip.text = orients[prefs.videoOrient]; cb.onVideoOrientChanged()
+            }!!
             divider()
             actionRow("광고 제거") { dlg.dismiss(); cb.onOpenAdBlocker() }
         }
