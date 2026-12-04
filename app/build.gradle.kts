@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.comicviewer"
         minSdk = 24
         targetSdk = 34
-        versionCode = 135
-        versionName = "2.10"
+        versionCode = 136
+        versionName = "2.11"
     }
     signingConfigs {
         getByName("debug") {

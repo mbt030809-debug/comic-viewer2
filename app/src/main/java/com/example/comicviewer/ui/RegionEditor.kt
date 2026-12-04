@@ -52,7 +52,7 @@ class RegionEditor(
             clipChildren = false
             background = GradientDrawable().apply {
                 cornerRadius = 6 * density
-                setColor(0x298E9DFF)
+                setColor(0x29FF6F0F)
                 setStroke((2 * density).toInt(), activity.col(R.color.accent))
             }
         }
