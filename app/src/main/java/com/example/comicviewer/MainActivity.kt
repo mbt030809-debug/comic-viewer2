@@ -32,9 +32,11 @@ import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -44,6 +46,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import com.example.comicviewer.data.AdBlockStore
 import com.example.comicviewer.data.AppPrefs
 import com.example.comicviewer.data.ViewerStore
 import com.example.comicviewer.domain.BandAnalyzer
@@ -52,6 +55,7 @@ import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
 import com.example.comicviewer.ui.RegionEditor
 import com.example.comicviewer.ui.Sheets
+import java.io.ByteArrayInputStream
 import java.net.URLEncoder
 import kotlin.math.abs
 
@@ -59,6 +63,7 @@ import kotlin.math.abs
 class MainActivity : Activity() {
     private lateinit var prefs: AppPrefs
     private lateinit var store: ViewerStore
+    private lateinit var adStore: AdBlockStore
     private lateinit var updater: UpdateManager
     private lateinit var regionEditor: RegionEditor
     private val analyzer = BandAnalyzer()
@@ -114,6 +119,7 @@ class MainActivity : Activity() {
 
         prefs = AppPrefs(this)
         store = ViewerStore(prefs.raw)
+        adStore = AdBlockStore(prefs.raw)
         updater = UpdateManager(this) { sheetWidth() }
         regionEditor = RegionEditor(this, prefs) {
             analyzer.clear()
@@ -175,6 +181,8 @@ class MainActivity : Activity() {
         go(shared ?: prefs.lastUrl ?: "https://www.google.com")
     }
 
+    private var earlyAdInjected = false
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun setupWebView() {
         web.isVerticalScrollBarEnabled = false
@@ -184,14 +192,37 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         }
+        web.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun syncUrls(host: String, urlsJson: String) {
+                adStore.syncHost(host, urlsJson)
+            }
+        }, "__cvBridge")
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         BandAnalyzer.userAgent = web.settings.userAgentString
         web.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(v: WebView, p: Int) { showLoad(p) }
+            override fun onProgressChanged(v: WebView, p: Int) {
+                showLoad(p)
+                if (p >= 20 && !earlyAdInjected) {
+                    earlyAdInjected = true
+                    v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                }
+            }
             override fun onReceivedTitle(v: WebView, t: String?) { titleFresh = true }
         }
         web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+                if (!r.isForMainFrame && adStore.isBlocked(r.url?.toString())) {
+                    return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                }
+                return null
+            }
+            override fun onPageCommitVisible(v: WebView, u: String) {
+                earlyAdInjected = true
+                v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+            }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
+                earlyAdInjected = false
                 pageHandler.removeCallbacksAndMessages(null)
                 snapInfo = null
                 analyzer.cancelPending()

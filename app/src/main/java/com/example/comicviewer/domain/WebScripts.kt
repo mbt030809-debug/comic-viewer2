@@ -5,13 +5,36 @@ object WebScripts {
     fun buildMainScript(two: Boolean, rtl: Boolean, gap: Int): String =
         SCRIPT.replace("__TWO__", "$two").replace("__RTL__", "$rtl").replace("__GAP__", "$gap")
 
+    /** 페이지가 그려지기 시작하는 시점에 즉시 실행: CSS 선택자 선제 숨김 + 차단 URL 동기화 */
+    const val EARLY_AD_SCRIPT = """(function(){
+try{
+ var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');
+ var sels=r.sels||[],urls=r.urls||[];
+ if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(urls));
+ if(sels.length){
+  var st=document.getElementById('cv-ad-css');
+  if(!st){st=document.createElement('style');st.id='cv-ad-css';(document.head||document.documentElement).appendChild(st);}
+  var css=sels.map(function(s){return s+'{display:none!important}'}).join('');
+  if(st.textContent!==css)st.textContent=css;
+ }
+}catch(e){}
+})()"""
+
     private const val SCRIPT = """(function(){
 var o=window.__cvOpts=window.__cvOpts||{};o.two=__TWO__;o.rtl=__RTL__;o.gap=__GAP__;
 if(window.__cvTimer){window.__cvTick();return}
 var bx=null,anchor=null,anchorTaken=0,anchorDone=0,anchorTries=0,cnt=0,root=null,strips=[],spacer=null,bar=null;
 function key(u){return (u||'').split('?')[0]}
 function rules(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];return r}catch(e){return {urls:[],idx:[],sels:[]}}}
-function saveRules(r){try{localStorage.setItem('cv_ex',JSON.stringify(r))}catch(e){}}
+function applyCss(r){try{
+ var sels=(r&&r.sels)||[],st=document.getElementById('cv-ad-css');
+ if(!sels.length){if(st)st.remove();return}
+ if(!st){st=document.createElement('style');st.id='cv-ad-css';(document.head||document.documentElement).appendChild(st);}
+ var css=sels.map(function(s){return s+'{display:none!important}'}).join('');
+ if(st.textContent!==css)st.textContent=css;
+}catch(e){}}
+function syncUrls(r){try{if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify((r&&r.urls)||[]))}catch(e){}}
+function saveRules(r){try{localStorage.setItem('cv_ex',JSON.stringify(r))}catch(e){}applyCss(r);syncUrls(r)}
 function big(i){var src=i.currentSrc||i.src;
  if(i.__cvb!==undefined&&i.__cvbs===src)return i.__cvb;
  var w=i.naturalWidth,h=i.naturalHeight;
@@ -85,7 +108,7 @@ function tick0(){
    i.__cvl=1;i.loading='eager';i.src=d;}
   else if(o.two&&i.loading=='lazy')i.loading='eager';
  });
- var r=rules();
+ var r=rules();applyCss(r);
  if(!o.two){imgs.forEach(function(i){if(r.urls.indexOf(key(i.currentSrc||i.src))>=0&&!i.__cvhid){collapse(i);i.__cvhid=1}});
   r.sels.forEach(function(sl){try{[].forEach.call(document.querySelectorAll(sl),function(e){if(e.style.display!=='none')collapse(e)})}catch(x){}})}
  var bigs=imgs.filter(big).sort(function(a,b){return a.__cvi-b.__cvi});
@@ -170,6 +193,15 @@ window.__cvEx=function(on){if(bar){bar.remove();bar=null}if(bx){bx.remove();bx=n
   bar.appendChild(btn('초기화',function(){saveRules({urls:[],idx:[],sels:[]});location.reload()}));
   bar.appendChild(res);}};
 window.addEventListener('scroll',function(){lastScroll=Date.now();upd(false)},{passive:true});window.addEventListener('resize',function(){upd()});
+var moPending=0;
+try{
+ var r0=rules();applyCss(r0);syncUrls(r0);
+ new MutationObserver(function(){
+  if(moPending)return;
+  moPending=1;
+  (window.requestAnimationFrame||setTimeout)(function(){moPending=0;tick0()},0);
+ }).observe(document.documentElement,{childList:true,subtree:true});
+}catch(e){}
 window.__cvTimer=setInterval(tick,800);tick();
 })()"""
 }
