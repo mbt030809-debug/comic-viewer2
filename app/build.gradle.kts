@@ -9,9 +9,8 @@ android {
         applicationId = "com.example.comicviewer"
         minSdk = 24
         targetSdk = 34
-        versionCode = 133
-        versionName = "2.08"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 134
+        versionName = "2.09"
     }
     signingConfigs {
         getByName("debug") {
@@ -26,5 +25,4 @@ android {
 }
 
 dependencies {
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.3")
 }

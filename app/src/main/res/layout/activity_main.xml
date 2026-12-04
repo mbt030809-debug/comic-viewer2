@@ -39,8 +39,10 @@
             <View android:layout_width="match_parent" android:layout_height="1dp"
                 android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:background="@color/outline" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
-                android:orientation="horizontal" android:paddingStart="5dp" android:paddingEnd="5dp"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:paddingStart="5dp" android:paddingEnd="5dp"
                 android:paddingTop="4dp" android:paddingBottom="4dp">
+            <!-- 그룹 1: 보관함 (북마크 · 기록) -->
             <LinearLayout android:id="@+id/bookmarkBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
@@ -61,6 +63,9 @@
                     android:text="기록" android:textSize="10.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
+            <View android:layout_width="1dp" android:layout_height="24dp"
+                android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:background="@color/outline" />
+            <!-- 그룹 2: 보기·이동 (두쪽 · 맨위로) -->
             <LinearLayout android:id="@+id/twoBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
@@ -81,6 +86,9 @@
                     android:text="맨위로" android:textSize="10.5sp" android:textColor="@color/action_content"
                     android:maxLines="1" android:includeFontPadding="false" />
             </LinearLayout>
+            <View android:layout_width="1dp" android:layout_height="24dp"
+                android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:background="@color/outline" />
+            <!-- 그룹 3: 도구·설정 (버튼 · 설정) -->
             <LinearLayout android:id="@+id/editBtn" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:layout_marginStart="1dp" android:layout_marginEnd="1dp"
                 android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true"
