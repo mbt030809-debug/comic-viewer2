@@ -739,9 +739,19 @@ class MainActivity : Activity() {
         menuAnim?.cancel()
         topBar.visibility = View.VISIBLE
         val target = if (v) 0f else h.toFloat()
+        if (prefs.calmMode) {
+            topBar.translationY = target - h
+            topBar.alpha = if (v) 0f else 1f
+            web.translationY = target
+            if (v) topBar.visibility = View.INVISIBLE
+            applySystemBars(v)
+            return
+        }
+        topBar.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         menuAnim = ValueAnimator.ofFloat(from, target).apply {
-            duration = if (prefs.calmMode) 0 else 300
-            interpolator = PathInterpolator(0.33f, 0f, 0.67f, 1f)
+            duration = 260
+            interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
             addUpdateListener {
                 val ty = it.animatedValue as Float
                 topBar.translationY = ty - h
@@ -750,17 +760,25 @@ class MainActivity : Activity() {
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
-                override fun onAnimationCancel(a: Animator) { cancelled = true }
+                override fun onAnimationCancel(a: Animator) {
+                    cancelled = true
+                    topBar.setLayerType(View.LAYER_TYPE_NONE, null)
+                    web.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
                 override fun onAnimationEnd(a: Animator) {
-                    if (!cancelled && full) {
-                        topBar.visibility = View.GONE
-                        web.translationY = 0f
+                    topBar.setLayerType(View.LAYER_TYPE_NONE, null)
+                    web.setLayerType(View.LAYER_TYPE_NONE, null)
+                    if (!cancelled) {
+                        if (full) {
+                            topBar.visibility = View.INVISIBLE
+                            web.translationY = 0f
+                        }
+                        applySystemBars(full)
                     }
                 }
             })
             start()
         }
-        applySystemBars(v)
     }
 
     private fun visTop(fullState: Boolean = full): Int = 0
