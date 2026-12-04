@@ -225,6 +225,8 @@ class MainActivity : Activity() {
                 adStore.syncHost(host, urlsJson)
             }
             @JavascriptInterface
+            fun videoPicked() { runOnUiThread { videoPicked = true; applyEditVisual() } }
+            @JavascriptInterface
             fun videoResult(ok: Boolean) {
                 if (!ok) runOnUiThread { Toast.makeText(this@MainActivity, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
             }
@@ -274,10 +276,12 @@ class MainActivity : Activity() {
             override fun onPageCommitVisible(v: WebView, u: String) {
                 earlyAdInjected = true
                 v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
                 adBlockMode = false
+                videoPicked = false; applyEditVisual()
                 pageHandler.removeCallbacksAndMessages(null)
                 snapInfo = null
                 analyzer.cancelPending()
@@ -297,6 +301,7 @@ class MainActivity : Activity() {
                 syncUrl(u)
                 if (tabStore.updateActive(url = u, title = v.title)) renderTabs()
                 injectScript()
+                v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
                 pageHandler.postDelayed({ checkTitle() }, 300)
                 if (resumeAuto) {
                     resumeAuto = false
@@ -314,9 +319,18 @@ class MainActivity : Activity() {
                 return s != "http" && s != "https"
             }
         }
+        var swipeY = 0f; var swipeDown = 0f
         web.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false) }
+                // 손가락을 아래로 쓸어내리면(실제 스크롤 여부와 무관) 상단 메뉴 표시
+                MotionEvent.ACTION_MOVE -> {
+                    val d = e.y - swipeY; swipeY = e.y
+                    swipeDown = if (d > 0) swipeDown + d else 0f
+                    if (swipeDown > 60 * density && full && System.currentTimeMillis() > fullLockUntil) { swipeDown = 0f; setFull(false) }
+                }
+            }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { swipeY = e.y; swipeDown = 0f; touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false) }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; touchEndAt = System.currentTimeMillis() }
             }
             false
@@ -586,7 +600,9 @@ class MainActivity : Activity() {
     }
 
     private var editMode = false
+    private var videoPicked = false  // 영상을 탭해야 ▶ 버튼 표시 (편집 모드에서는 위치 지정용으로 항상 표시)
     private fun applyEditVisual() {
+        findViewById<View>(R.id.videoBtn).visibility = if (videoPicked || editMode) View.VISIBLE else View.GONE
         floatBtns().forEach { it.setBackgroundResource(if (editMode) R.drawable.bg_edit else 0) }
         findViewById<View>(R.id.editBtn).isSelected = editMode
     }

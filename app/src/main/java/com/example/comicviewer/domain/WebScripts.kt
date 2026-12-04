@@ -2,11 +2,23 @@ package com.example.comicviewer.domain
 
 /** 웹뷰에 주입하는 JavaScript 모음 (두쪽 보기, 이미지 위치 수집, 다음화 탐색, 광고 제거 박스) */
 object WebScripts {
+    /** 사용자가 탭한 <video>를 기억하고 앱에 알린다 (페이지당 1회 등록) */
+    const val VIDEO_PICK = """(function(){
+if(window.__cvPick)return;window.__cvPick=1;
+document.addEventListener('click',function(e){
+ var v=null;
+ try{var els=document.elementsFromPoint(e.clientX,e.clientY);
+  for(var i=0;i<els.length;i++){if(els[i].tagName=='VIDEO'){v=els[i];break}}}catch(x){}
+ if(!v&&e.target&&e.target.tagName=='VIDEO')v=e.target;
+ if(v){window.__cvVideo=v;__cvBridge.videoPicked()}
+},true);
+})()"""
+
     /** 가장 큰 <video>를 전체화면으로 연다. 실패하면 브릿지로 알림 */
     const val VIDEO_FULLSCREEN = """(function(){
 var vs=[].slice.call(document.querySelectorAll('video'));
 vs.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight});
-var v=vs[0];
+var v=(window.__cvVideo&&document.contains(window.__cvVideo))?window.__cvVideo:vs[0];
 if(!v){__cvBridge.videoResult(false);return;}
 try{
  var f=v.requestFullscreen||v.webkitRequestFullscreen;
