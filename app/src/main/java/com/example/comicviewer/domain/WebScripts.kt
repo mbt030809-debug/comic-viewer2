@@ -184,6 +184,7 @@ function applyBox(mode){var b=bx.getBoundingClientRect(),r=rules(),hits=[];
    var sl=selOf(e);if(document.querySelectorAll(sl).length<=5){r.sels=r.sels||[];if(r.sels.indexOf(sl)<0)r.sels.push(sl);collapse(e);n=1}}}
  saveRules(r);rebuild();return n}
 window.__cvEx=function(on){if(bar){bar.remove();bar=null}if(bx){bx.remove();bx=null}
+ try{if(window.__cvBridge&&window.__cvBridge.setAdMode)window.__cvBridge.setAdMode(!!on)}catch(e){}
  if(on){mkBox();bar=box('cv-ui','top:36px');
   var msg=document.createElement('div');msg.textContent='광고에 박스를 맞추기';msg.style.cssText='color:#A3A5B8;margin:0 0 6px';bar.appendChild(msg);
   var res=document.createElement('div');res.style.cssText='color:#A67B5B;margin-top:4px';

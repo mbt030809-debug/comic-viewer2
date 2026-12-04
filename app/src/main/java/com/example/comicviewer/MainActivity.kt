@@ -182,6 +182,7 @@ class MainActivity : Activity() {
     }
 
     private var earlyAdInjected = false
+    private var adBlockMode = false
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun setupWebView() {
@@ -196,6 +197,13 @@ class MainActivity : Activity() {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
                 adStore.syncHost(host, urlsJson)
+            }
+            @JavascriptInterface
+            fun setAdMode(on: Boolean) {
+                runOnUiThread {
+                    adBlockMode = on
+                    if (on) setFull(true) else setFull(false)
+                }
             }
         }, "__cvBridge")
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -223,6 +231,7 @@ class MainActivity : Activity() {
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
+                adBlockMode = false
                 pageHandler.removeCallbacksAndMessages(null)
                 snapInfo = null
                 analyzer.cancelPending()
@@ -630,6 +639,7 @@ class MainActivity : Activity() {
 
     private fun setFull(v: Boolean) {
         if (v && editMode) return
+        if (!v && adBlockMode) return
         if (full == v) return
         full = v; fullLockUntil = System.currentTimeMillis() + 500; dyAcc = 0
         if (v) urlInput.clearFocus()
