@@ -7,7 +7,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -17,8 +19,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.Choreographer
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -43,11 +47,14 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.example.comicviewer.data.AdBlockStore
 import com.example.comicviewer.data.AppPrefs
+import com.example.comicviewer.data.TabStore
 import com.example.comicviewer.data.ViewerStore
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.SnapEngine
@@ -55,6 +62,8 @@ import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
 import com.example.comicviewer.ui.RegionEditor
 import com.example.comicviewer.ui.Sheets
+import com.example.comicviewer.ui.col
+import com.example.comicviewer.ui.dp
 import java.io.ByteArrayInputStream
 import java.net.URLEncoder
 import kotlin.math.abs
@@ -64,6 +73,7 @@ class MainActivity : Activity() {
     private lateinit var prefs: AppPrefs
     private lateinit var store: ViewerStore
     private lateinit var adStore: AdBlockStore
+    private lateinit var tabStore: TabStore
     private lateinit var updater: UpdateManager
     private lateinit var regionEditor: RegionEditor
     private val analyzer = BandAnalyzer()
@@ -76,6 +86,8 @@ class MainActivity : Activity() {
     private lateinit var nextBtn: View
     private lateinit var track: View
     private lateinit var thumb: View
+    private lateinit var tabScroll: HorizontalScrollView
+    private lateinit var tabRow: LinearLayout
 
     private val pageHandler = Handler(Looper.getMainLooper()) // 페이지 이동 시 일괄 취소되는 작업
     private val appHandler = Handler(Looper.getMainLooper())  // 앱 전역 타이머 (onDestroy에서 일괄 취소)
@@ -120,6 +132,7 @@ class MainActivity : Activity() {
         prefs = AppPrefs(this)
         store = ViewerStore(prefs.raw)
         adStore = AdBlockStore(prefs.raw)
+        tabStore = TabStore(prefs.raw)
         updater = UpdateManager(this) { sheetWidth() }
         regionEditor = RegionEditor(this, prefs) {
             analyzer.clear()
@@ -142,6 +155,8 @@ class MainActivity : Activity() {
         autoBtn = findViewById(R.id.autoBtn)
         twoBtn = findViewById(R.id.twoBtn)
         nextBtn = findViewById(R.id.nextBtn)
+        tabScroll = findViewById(R.id.tabScroll)
+        tabRow = findViewById(R.id.tabRow)
 
         applyKeepOn()
         initScrollBar()
@@ -178,7 +193,9 @@ class MainActivity : Activity() {
 
         updater.check()
         val shared = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT)
-        go(shared ?: prefs.lastUrl ?: "https://www.google.com")
+        val initialTab = if (!shared.isNullOrBlank()) tabStore.add(shared) else tabStore.ensureInitial(prefs.lastUrl ?: "https://www.google.com")
+        renderTabs()
+        go(initialTab.url)
     }
 
     private var earlyAdInjected = false
@@ -216,7 +233,10 @@ class MainActivity : Activity() {
                     v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
                 }
             }
-            override fun onReceivedTitle(v: WebView, t: String?) { titleFresh = true }
+            override fun onReceivedTitle(v: WebView, t: String?) {
+                titleFresh = true
+                if (tabStore.updateActive(title = t)) renderTabs()
+            }
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
@@ -249,6 +269,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(v: WebView, u: String) {
                 titleFresh = true
                 syncUrl(u)
+                if (tabStore.updateActive(url = u, title = v.title)) renderTabs()
                 injectScript()
                 pageHandler.postDelayed({ checkTitle() }, 300)
                 if (resumeAuto) {
@@ -292,6 +313,70 @@ class MainActivity : Activity() {
         nextBtn.setOnClickListener { goNext() }
         findViewById<View>(R.id.downBtn).setOnClickListener { pageScroll(1) }
         findViewById<View>(R.id.topBtn).setOnClickListener { pageAnim?.cancel(); applyAuto(false); web.scrollTo(0, 0) }
+        findViewById<View>(R.id.addTabBtn).setOnClickListener { addTab() }
+    }
+
+    // ---- 멀티 탭 바 ----
+    private fun renderTabs() {
+        tabRow.removeAllViews()
+        val activeId = tabStore.activeId
+        val multi = tabStore.tabs.size > 1
+        var activeChip: View? = null
+        tabStore.tabs.forEach { t ->
+            val isAct = t.id == activeId
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(if (isAct) R.drawable.bg_btn_small_accent else R.drawable.bg_field_small)
+                setPadding(dp(11), 0, if (multi) dp(4) else dp(11), 0)
+                isClickable = true; isFocusable = true
+                setOnClickListener { if (!isAct) switchTab(t.id) }
+            }
+            val label = TextView(this).apply {
+                text = t.label()
+                textSize = 12f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(128)
+                setTextColor(col(if (isAct) R.color.on_accent else R.color.txt2))
+                if (isAct) setTypeface(null, Typeface.BOLD)
+            }
+            chip.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            if (multi) {
+                val close = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_close)
+                    imageTintList = ColorStateList.valueOf(col(if (isAct) R.color.on_accent else R.color.txt3))
+                    setPadding(dp(5), dp(5), dp(5), dp(5))
+                    contentDescription = "탭 닫기"
+                    setOnClickListener { closeTab(t.id) }
+                }
+                chip.addView(close, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(2) })
+            }
+            tabRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { marginEnd = dp(6) })
+            if (isAct) activeChip = chip
+        }
+        activeChip?.let { c -> tabScroll.post { tabScroll.smoothScrollTo((c.left - dp(24)).coerceAtLeast(0), 0) } }
+    }
+
+    private fun switchTab(id: Long) {
+        savePosNow(sync = true)
+        val t = tabStore.select(id) ?: return
+        renderTabs()
+        go(t.url)
+    }
+
+    private fun addTab() {
+        savePosNow(sync = true)
+        val t = tabStore.add()
+        renderTabs()
+        go(t.url)
+        urlInput.requestFocus()
+    }
+
+    private fun closeTab(id: Long) {
+        val wasActive = tabStore.remove(id)
+        renderTabs()
+        if (wasActive) go(tabStore.active.url)
     }
 
     private fun onWidthChanged() {
@@ -358,6 +443,7 @@ class MainActivity : Activity() {
     private fun syncUrl(u: String?) {
         if (u.isNullOrEmpty() || u == "about:blank") return
         prefs.lastUrl = u
+        if (tabStore.updateActive(url = u)) renderTabs()
         showUrl(u)
     }
 
