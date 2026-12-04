@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- SEED Design Dark Mode Neutral & Carrot Accent -->
+    <!-- Warm Brown Dark Mode Palette -->
     <color name="bg">#FF000000</color>
-    <color name="bar">#FF121315</color>
-    <color name="surface">#FF1B1C1F</color>
-    <color name="surface2">#FF25262A</color>
-    <color name="surface3">#FF32343A</color>
+    <color name="bar">#FF141210</color>
+    <color name="surface">#FF1D1A18</color>
+    <color name="surface2">#FF272320</color>
+    <color name="surface3">#FF342F2B</color>
     <color name="outline">#1AFFFFFF</color>
-    <color name="txt">#FFF4F5F7</color>
-    <color name="txt2">#FFA8ABB3</color>
-    <color name="txt3">#FF747782</color>
-    <color name="accent">#FFFF6F0F</color>
-    <color name="accent_container">#33FF6F0F</color>
+    <color name="txt">#FFF4F2F0</color>
+    <color name="txt2">#FFB0A8A0</color>
+    <color name="txt3">#FF7D756E</color>
+    <color name="accent">#FFA67B5B</color>
+    <color name="accent_container">#33A67B5B</color>
     <color name="on_accent">#FFFFFFFF</color>
     <color name="danger">#FFFF5A5F</color>
     <color name="scrim">#8C000000</color>
-    <color name="thumb_idle">#FF5F626B</color>
+    <color name="thumb_idle">#FF665E57</color>
     <color name="ripple">#26FFFFFF</color>
 
     <!-- 상태별 색 -->
-    <color name="switch_off_thumb">#FF8E919B</color>
-    <color name="icon_action_default">#FFA8ABB3</color>
+    <color name="switch_off_thumb">#FF948B83</color>
+    <color name="icon_action_default">#FFB0A8A0</color>
 </resources>

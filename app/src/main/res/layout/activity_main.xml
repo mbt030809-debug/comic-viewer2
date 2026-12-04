@@ -166,12 +166,11 @@
     <!-- 플로팅 버튼: 상단 메뉴의 '버튼'을 켜면 드래그로 위치 변경(저장) -->
     <FrameLayout android:id="@+id/btnLayer" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false">
-        <!-- 배경 없는 글자/픽토그램만 표시(터치 영역은 유지) -->
+        <!-- 배경 없는 무광 불투명 흰색 글자/화살표(그림자 없음) -->
         <Button android:id="@+id/autoBtn" android:layout_width="52dp" android:layout_height="52dp"
             android:background="@android:color/transparent" android:text="auto" android:textSize="15sp"
             android:textAllCaps="false" android:textStyle="bold" android:letterSpacing="0.03"
-            android:textColor="#FFFFFFFF" android:shadowColor="#CC000000" android:shadowRadius="6"
-            android:shadowDx="0" android:shadowDy="1" android:stateListAnimator="@null" />
+            android:textColor="#FFEAEAEA" android:stateListAnimator="@null" />
         <ImageView android:id="@+id/downBtn" android:layout_width="52dp" android:layout_height="52dp"
             android:padding="9dp" android:scaleType="fitCenter" android:src="@drawable/ic_scroll_down"
             android:contentDescription="아래로" />
