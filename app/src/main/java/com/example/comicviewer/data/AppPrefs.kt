@@ -102,9 +102,9 @@ class AppPrefs(context: Context) {
         get() = raw.getInt("ratio2", 100)
         set(v) = raw.edit().putInt("ratio2", v).apply()
 
-    /** 영상 전체화면 방향: 0=가로 고정, 1=세로 고정, 2=자동 회전 */
+    /** 영상 전체화면 방향: 0=가로 고정, 1=세로 고정, 2=화면 회전 따름(기본) */
     var videoOrient: Int
-        get() = raw.getInt("videoOrient", 0)
+        get() = raw.getInt("videoOrient", 2)
         set(v) = raw.edit().putInt("videoOrient", v).apply()
 
     /** 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */

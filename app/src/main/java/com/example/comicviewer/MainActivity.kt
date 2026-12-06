@@ -454,9 +454,9 @@ class MainActivity : Activity() {
     private var videoLayer: VideoLayer? = null
 
     private fun videoOrientation() = when (prefs.videoOrient) {
+        0 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        2 -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     /** 페이지에서 가장 큰 <video>를 찾아 전체화면 요청 (User Gesture 확보용 합성 탭 전달) */
