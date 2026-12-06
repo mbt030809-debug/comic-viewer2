@@ -250,8 +250,14 @@ class MainActivity : Activity() {
             }
             override fun onShowCustomView(view: View, cb: CustomViewCallback) {
                 if (videoView != null) { cb.onCustomViewHidden(); return }
+                appHandler.removeCallbacks(videoRestoreRun)
                 videoView = view; videoCb = cb
-                prevOrientation = requestedOrientation
+                videoShownAt = SystemClock.uptimeMillis()
+                if (!videoReentering) {
+                    prevOrientation = requestedOrientation
+                    videoRetried = false
+                }
+                videoReentering = false
                 requestedOrientation = videoOrientation()
                 view.setBackgroundColor(Color.BLACK)
                 (view.parent as? ViewGroup)?.removeView(view)
@@ -265,7 +271,7 @@ class MainActivity : Activity() {
                 (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
                 applySystemBars(true)
             }
-            override fun onHideCustomView() { exitVideo() }
+            override fun onHideCustomView() { exitVideo(fromWeb = true) }
             override fun onReceivedTitle(v: WebView, t: String?) {
                 titleFresh = true
                 if (tabStore.updateActive(title = t)) renderTabs()
@@ -470,15 +476,36 @@ class MainActivity : Activity() {
     }
     private var videoCb: WebChromeClient.CustomViewCallback? = null
     private var prevOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var videoShownAt = 0L
+    private var videoRetried = false
+    private var videoReentering = false
+    private val videoRestoreRun = Runnable {
+        videoReentering = false
+        videoRetried = false
+        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        requestedOrientation = prevOrientation
+        applySystemBars(full)
+    }
 
-    /** 웹 영상 전체화면 종료: 커스텀 뷰 제거, 방향·밝기·시스템 바 복원 */
-    private fun exitVideo(): Boolean {
-        if (videoView == null) return false
+    /** 웹 영상 전체화면 종료: 회전 직후 반응형 사이트가 <video>를 갈아끼워 닫힌 경우 가로 유지 후 1회 재진입 */
+    private fun exitVideo(fromWeb: Boolean = false): Boolean {
+        if (videoView == null && !videoReentering) return false
+        appHandler.removeCallbacks(videoRestoreRun)
         videoLayer?.removeAllViews()
-        (window.decorView as ViewGroup).removeView(videoLayer)
+        videoLayer?.let { (window.decorView as ViewGroup).removeView(it) }
         videoLayer = null
         videoView = null
         videoCb?.onCustomViewHidden(); videoCb = null
+        val quickDrop = fromWeb && !videoRetried && SystemClock.uptimeMillis() - videoShownAt < 1500 && requestedOrientation != prevOrientation
+        if (quickDrop) {
+            videoRetried = true
+            videoReentering = true
+            appHandler.postDelayed({ if (videoReentering && videoView == null) enterVideoFullscreen() }, 180)
+            appHandler.postDelayed(videoRestoreRun, 1000)
+            return true
+        }
+        videoReentering = false
+        videoRetried = false
         window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         requestedOrientation = prevOrientation
         applySystemBars(full)
