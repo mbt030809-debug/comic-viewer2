@@ -979,7 +979,7 @@ class MainActivity : Activity() {
         }
         topBar.visibility = View.VISIBLE
         menuAnim = ValueAnimator.ofFloat(barOffset, target).apply {
-            duration = (180L * abs(target - barOffset) / h.coerceAtLeast(1f)).toLong().coerceIn(80L, 220L)
+            duration = (360L * abs(target - barOffset) / h.coerceAtLeast(1f)).toLong().coerceIn(160L, 440L)
             interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
             addUpdateListener { applyBarOffset(it.animatedValue as Float, h) }
             addListener(object : AnimatorListenerAdapter() {
