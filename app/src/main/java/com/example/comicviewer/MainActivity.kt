@@ -52,7 +52,6 @@ import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.Filter
 import android.widget.Filterable
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -393,7 +392,7 @@ class MainActivity : Activity() {
             }
             false
         }
-        web.setOnScrollChangeListener { _, _, y, _, oy -> onScrolled(y, y - oy) }
+        web.setOnScrollChangeListener { _, _, _, _, _ -> onScrolled() }
     }
 
     private fun setupToolbarButtons() {
@@ -639,7 +638,7 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
                 items.clear()
-                if (urlInput.hasFocus() && true) items.addAll(prefs.suggest(s?.toString() ?: ""))
+                if (urlInput.hasFocus()) items.addAll(prefs.suggest(s?.toString() ?: ""))
                 ad.notifyDataSetChanged()
                 if (items.isEmpty()) urlInput.dismissDropDown() else if (urlInput.windowToken != null) urlInput.showDropDown()
             }
@@ -985,8 +984,6 @@ class MainActivity : Activity() {
         snapBar(hide = v, h = h)
     }
 
-    private fun visTop(fullState: Boolean = full): Int = 0
-
     private fun visibleH(fullState: Boolean = full): Int {
         if (fullState) return web.height
         val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
@@ -1063,7 +1060,7 @@ class MainActivity : Activity() {
 
     private val saveRun = Runnable { savePosNow() }
     private var lastScrollWork = 0L
-    private fun onScrolled(y: Int, dy: Int) {
+    private fun onScrolled() {
         if (System.currentTimeMillis() < quietUntil && !userScrolling()) { updateThumb(); return }
         val now = SystemClock.uptimeMillis()
         if (now - lastScrollWork < 33) return
@@ -1113,7 +1110,7 @@ class MainActivity : Activity() {
 
     private fun pageScroll(dir: Int, onDecided: ((Float, Int) -> Unit)? = null) {
         val finalFull = if (editMode) full else dir > 0
-        val finalH = visibleH(finalFull); val finalTop = visTop(finalFull)
+        val finalH = visibleH(finalFull)
         setFull(dir > 0)
         if (dir > 0 && prefs.autoNext && atBottom()) { goNext(); return }
         val dist = (finalH * (if (prefs.two) prefs.pageRatio2 else prefs.pageRatio) / 100f).toInt() * dir
@@ -1123,7 +1120,7 @@ class MainActivity : Activity() {
             animateScroll(dist); onDecided?.invoke(1f, prefs.smoothMs); scheduleAnalysis(); return
         }
         val curPx = if (pageAnim?.isRunning == true) animTargetY else web.scrollY
-        val d = SnapEngine.computeSnap(info, analyzer, prefs, curPx, dist, finalH, finalTop, density)
+        val d = SnapEngine.computeSnap(info, analyzer, prefs, curPx, dist, finalH, 0, density)
         val ms = if (d == null || dist == 0) prefs.smoothMs
         else (prefs.smoothMs * abs(d).toFloat() / abs(dist)).toInt().coerceIn(minOf(prefs.smoothMs, 120), prefs.smoothMs * 8)
         animateScroll(d ?: dist, ms)
@@ -1307,7 +1304,7 @@ class MainActivity : Activity() {
         } else {
             showSeriesNotice(key, seriesList)
         }
-        restorePos(key)
+        saving = true
     }
 
     private fun savePosNow(sync: Boolean = false) {
@@ -1317,9 +1314,6 @@ class MainActivity : Activity() {
         val h = (web.contentHeight * density).coerceAtLeast(1f)
         store.savePos(ViewerStore.Pos(k, y, y / h, expanded, prefs.two, prefs.getImgScale(expanded)), sync)
     }
-
-    // 강제 스크롤 복원 제거: 위치 저장만 재개한다
-    private fun restorePos(key: String) { saving = true }
 
     // ---- 시트 열기 ----
     private fun sheetWidth() = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
@@ -1355,7 +1349,8 @@ class MainActivity : Activity() {
                 onVideoOrientChanged = { if (videoView != null) requestedOrientation = videoOrientation() },
                 onOpenAdBlocker = {
                     appHandler.postDelayed({
-                        injectScript(); setFull(true)
+                        web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
+                        setFull(true)
                         web.evaluateJavascript("window.__cvEx&&window.__cvEx(true)", null)
                     }, 400)
                 },

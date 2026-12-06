@@ -336,8 +336,8 @@ object Sheets {
             return chipView
         }
 
-        // 1. 화면: 두쪽 보기 · 너비 · 표시 보조
-        group("화면", R.drawable.ic_visibility, open = true) {
+        // 1. 보기 · 화면 (가장 자주 쓰는 표시 설정, 기본 펼침)
+        group("보기 · 화면", R.drawable.ic_visibility, open = true) {
             lateinit var twoSub: LinearLayout
             sw("두쪽 보기", prefs.two) { val was = prefs.two; prefs.two = it; twoSub.visibility = if (it) View.VISIBLE else View.GONE; if (was && !it) needReload = true else needInject = true }
             twoSub = sub(prefs.two) {
@@ -349,17 +349,33 @@ object Sheets {
                 prefs.setImgScale(cb.expanded, it); cb.onScaleChanged()
             }
             divider()
-            sw("음량 버튼으로 페이지 이동", prefs.volScroll) { prefs.volScroll = it }
             sw("화면 켜짐 유지", prefs.keepOn) { prefs.keepOn = it; cb.onKeepOnChanged() }
             sw("멀미 방지", prefs.calmMode) { prefs.calmMode = it; cb.onCalmChanged() }
         }
 
-        // 2. 스크롤: 페이지 이동 + 경계 멈춤 통합
-        group("스크롤", R.drawable.ic_swap_vert) {
-            if (prefs.two) bar("이동 거리", 10, 300, prefs.pageRatio2, { "$it%" }) { prefs.pageRatio2 = it }
-            else bar("이동 거리", 10, 300, prefs.pageRatio, { "$it%" }) { prefs.pageRatio = it }
+        // 2. 스크롤 · 이동 (수동·음량·자동 스크롤 + 다음화 + 경계 멈춤 통합)
+        group("스크롤 · 이동", R.drawable.ic_swap_vert) {
+            sw("음량 버튼으로 페이지 이동", prefs.volScroll) { prefs.volScroll = it }
+            bar("이동 거리 (한쪽)", 10, 300, prefs.pageRatio, { "$it%" }) { prefs.pageRatio = it }
+            bar("이동 거리 (두쪽)", 10, 300, prefs.pageRatio2, { "$it%" }) { prefs.pageRatio2 = it }
             bar("이동 시간", 0, 200, prefs.smoothMs / 10, { if (it == 0) "즉시" else "${it * 10}ms" }) { prefs.smoothMs = it * 10 }
             bar("꾹 누름 속도", 100, 5000, prefs.holdSpeed, { "${it}px/s" }) { prefs.holdSpeed = it / 50 * 50 }
+            divider()
+            lateinit var pageSub: LinearLayout; lateinit var flowSub: LinearLayout; lateinit var minSub: LinearLayout
+            sw("자동: 한 페이지씩", prefs.autoPageMode) {
+                prefs.autoPageMode = it
+                pageSub.visibility = if (it) View.VISIBLE else View.GONE
+                flowSub.visibility = if (it) View.GONE else View.VISIBLE
+            }
+            pageSub = sub(prefs.autoPageMode) {
+                secs("대기", prefs.autoWait) { prefs.autoWait = it.coerceIn(1, 3600) }
+                sw("비율 대기", prefs.autoWaitScale) { prefs.autoWaitScale = it; minSub.visibility = if (it) View.VISIBLE else View.GONE }
+                minSub = sub(prefs.autoWaitScale) { secs("최소 대기", prefs.autoWaitMin) { prefs.autoWaitMin = it.coerceIn(0, 3600) } }
+            }
+            flowSub = sub(!prefs.autoPageMode) { bar("자동 스크롤 속도", 20, 2000, prefs.autoSpeed, { "${it}px/s" }) { prefs.autoSpeed = it / 10 * 10 } }
+            lateinit var nextSub: LinearLayout
+            sw("자동 다음화", prefs.autoNext) { prefs.autoNext = it; nextSub.visibility = if (it) View.VISIBLE else View.GONE }
+            nextSub = sub(prefs.autoNext) { secs("전환 후 대기", prefs.nextWait) { prefs.nextWait = it.coerceIn(0, 600) } }
             divider()
             lateinit var snapSub: LinearLayout; lateinit var skipSub: LinearLayout
             sw("경계 멈춤", prefs.snapImg) { prefs.snapImg = it; snapSub.visibility = if (it) View.VISIBLE else View.GONE; if (it) cb.onSnapEnabled() }
@@ -373,40 +389,36 @@ object Sheets {
             }
         }
 
-        // 3. 자동: 방식 분기 + 다음화 전환 계층화
-        group("자동", R.drawable.ic_play) {
-            lateinit var pageSub: LinearLayout; lateinit var flowSub: LinearLayout; lateinit var minSub: LinearLayout
-            sw("한 페이지씩", prefs.autoPageMode) {
-                prefs.autoPageMode = it
-                pageSub.visibility = if (it) View.VISIBLE else View.GONE
-                flowSub.visibility = if (it) View.GONE else View.VISIBLE
-            }
-            pageSub = sub(prefs.autoPageMode) {
-                secs("대기", prefs.autoWait) { prefs.autoWait = it.coerceIn(1, 3600) }
-                sw("비율 대기", prefs.autoWaitScale) { prefs.autoWaitScale = it; minSub.visibility = if (it) View.VISIBLE else View.GONE }
-                minSub = sub(prefs.autoWaitScale) { secs("최소 대기", prefs.autoWaitMin) { prefs.autoWaitMin = it.coerceIn(0, 3600) } }
-            }
-            flowSub = sub(!prefs.autoPageMode) { bar("속도", 20, 2000, prefs.autoSpeed, { "${it}px/s" }) { prefs.autoSpeed = it / 10 * 10 } }
-            divider()
-            lateinit var nextSub: LinearLayout
-            sw("자동 다음화", prefs.autoNext) { prefs.autoNext = it; nextSub.visibility = if (it) View.VISIBLE else View.GONE }
-            nextSub = sub(prefs.autoNext) { secs("전환 후 대기", prefs.nextWait) { prefs.nextWait = it.coerceIn(0, 600) } }
-        }
-
-        // 4. 도구: 플로팅 버튼 + 광고 제거 통합
-        group("도구", R.drawable.ic_apps) {
-            bar("버튼 크기", 32, 96, prefs.btnSize, { "${it}dp" }) { prefs.btnSize = it; cb.onBtnSizeChanged() }
-            bar("버튼 투명도", 20, 100, prefs.btnAlpha, { "$it%" }) { prefs.btnAlpha = it; cb.onBtnAlphaChanged() }
-            actionRow("버튼 위치 초기화") { cb.onResetBtns() }
-            divider()
+        // 3. 동영상 (전체화면 방향 · 맞춤 · 탐색 속도)
+        group("동영상", R.drawable.ic_video) {
             val orients = listOf("가로 고정", "세로 고정", "자동 회전")
             lateinit var orientChip: TextView
-            orientChip = actionRow("영상 화면 방향", orients[prefs.videoOrient.coerceIn(0, 2)]) {
+            orientChip = actionRow("화면 방향", orients[prefs.videoOrient.coerceIn(0, 2)]) {
                 prefs.videoOrient = (prefs.videoOrient + 1) % orients.size
                 orientChip.text = orients[prefs.videoOrient]; cb.onVideoOrientChanged()
             }!!
-            divider()
+            val fits = listOf("가로 맞춤", "세로 맞춤", "전체 보기")
+            lateinit var fitChip: TextView
+            fitChip = actionRow("화면 맞춤", fits[prefs.videoFit.coerceIn(0, 2)]) {
+                prefs.videoFit = (prefs.videoFit + 1) % fits.size
+                fitChip.text = fits[prefs.videoFit]
+            }!!
+            val speeds = intArrayOf(30, 60, 120, 240, 480)
+            lateinit var speedChip: TextView
+            speedChip = actionRow("탐색 스와이프 속도", "${prefs.videoSeekSec}초") {
+                val i = speeds.indexOf(prefs.videoSeekSec).let { if (it < 0) 2 else it }
+                prefs.videoSeekSec = speeds[(i + 1) % speeds.size]
+                speedChip.text = "${prefs.videoSeekSec}초"
+            }!!
+        }
+
+        // 4. 도구 · 버튼 (광고 제거 + 플로팅 버튼)
+        group("도구 · 버튼", R.drawable.ic_apps) {
             actionRow("광고 제거") { dlg.dismiss(); cb.onOpenAdBlocker() }
+            divider()
+            bar("플로팅 버튼 크기", 32, 96, prefs.btnSize, { "${it}dp" }) { prefs.btnSize = it; cb.onBtnSizeChanged() }
+            bar("플로팅 버튼 투명도", 20, 100, prefs.btnAlpha, { "$it%" }) { prefs.btnAlpha = it; cb.onBtnAlphaChanged() }
+            actionRow("버튼 위치 초기화") { cb.onResetBtns() }
         }
 
         box.isFocusableInTouchMode = true; box.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS; box.requestFocus()

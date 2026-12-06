@@ -48,21 +48,6 @@ var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('vi
 if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
 
-    /** 가장 큰 <video>를 전체화면으로 연다. 실패하면 브릿지로 알림 */
-    const val VIDEO_FULLSCREEN = """(function(){
-var vs=[].slice.call(document.querySelectorAll('video'));
-vs.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight});
-var v=(window.__cvVideo&&document.contains(window.__cvVideo))?window.__cvVideo:vs[0];
-if(!v){__cvBridge.videoResult(false);return;}
-try{
- var f=v.requestFullscreen||v.webkitRequestFullscreen;
- if(f){var p=f.call(v);if(p&&p.catch)p.catch(function(){__cvBridge.videoResult(false)});}
- else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}
- else __cvBridge.videoResult(false);
-}catch(e){__cvBridge.videoResult(false)}
-})()"""
-
-    /** 전체화면 중인 영상(없으면 첫 영상)을 sec초만큼 탐색 */
     /** 전체화면 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */
     fun videoFit(mode: Int) = """(function(){
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;
