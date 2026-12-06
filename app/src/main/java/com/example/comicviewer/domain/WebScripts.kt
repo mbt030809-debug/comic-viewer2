@@ -29,6 +29,17 @@ try{
 })()"""
 
     /** 전체화면 중인 영상(없으면 첫 영상)을 sec초만큼 탐색 */
+    /** 전체화면 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */
+    fun videoFit(mode: Int) = """(function(){
+var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+if(!v||!v.videoWidth)return;
+var W=window.innerWidth,H=window.innerHeight,a=W/v.videoWidth,b=H/v.videoHeight,c=Math.min(a,b);
+var t=$mode==0?a:($mode==1?b:c);
+v.style.objectFit='contain';v.style.transformOrigin='center center';
+v.style.transform=t==c?'':'scale('+(t/c)+')';
+})()"""
+
     fun videoSeek(sec: Int) = """(function(){
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;
 var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));

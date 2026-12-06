@@ -102,6 +102,16 @@ class AppPrefs(context: Context) {
         get() = raw.getInt("videoOrient", 0)
         set(v) = raw.edit().putInt("videoOrient", v).apply()
 
+    /** 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */
+    var videoFit: Int
+        get() = raw.getInt("videoFit", 2)
+        set(v) = raw.edit().putInt("videoFit", v).apply()
+
+    /** 영상 탐색 스와이프 속도: 화면 폭 한 번 쓸 때 이동하는 초 */
+    var videoSeekSec: Int
+        get() = raw.getInt("videoSeekSec", 120)
+        set(v) = raw.edit().putInt("videoSeekSec", v).apply()
+
     var btnSize: Int
         get() = raw.getInt("btnSize", 52)
         set(v) = raw.edit().putInt("btnSize", v).apply()

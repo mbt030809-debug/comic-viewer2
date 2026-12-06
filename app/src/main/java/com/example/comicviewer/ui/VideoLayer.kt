@@ -1,7 +1,9 @@
 package com.example.comicviewer.ui
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Color
+import android.media.AudioManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -10,45 +12,109 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * 영상 전체화면 컨테이너. 좌우 드래그를 가로채 탐색(±초)으로 처리하고,
+ * 영상 전체화면 컨테이너.
+ * - 가로 스와이프: 탐색(±초, 속도는 [seekSec]로 조절)
+ * - 세로 스와이프: 왼쪽 절반 = 화면 밝기, 오른쪽 절반 = 음량
+ * - 상단 칩: 화면 맞춤(가로/세로/전체) · 탐색 속도 순환
  * 탭 등 나머지 터치는 영상 페이지의 자체 컨트롤로 그대로 전달한다.
  */
-class VideoLayer(context: Context, private val onSeek: (Int) -> Unit) : FrameLayout(context) {
+class VideoLayer(
+    context: Context,
+    var seekSec: Int,
+    fit: Int,
+    private val onSeek: (Int) -> Unit,
+    private val onFit: (Int) -> Unit,
+    private val onSeekSecChanged: (Int) -> Unit
+) : FrameLayout(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val d = context.resources.displayMetrics.density
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val win = (context as Activity).window
     private val label = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 28f; setShadowLayer(8f, 0f, 0f, Color.BLACK)
         visibility = GONE
     }
     private var downX = 0f; private var downY = 0f
-    private var dragging = false
+    private var mode = 0 // 0=없음 1=탐색 2=밝기 3=음량
     private var sec = 0
+    private var startBright = 0f; private var startVol = 0
 
-    init { addView(label, LayoutParams(-2, -2, Gravity.CENTER)) }
+    private val fitNames = arrayOf("가로 맞춤", "세로 맞춤", "전체 보기")
+    private val speeds = intArrayOf(30, 60, 120, 240, 480)
+    private var fit = fit.coerceIn(0, 2)
 
-    private fun secFor(dx: Float) = (dx / width * 120f).toInt()
+    private fun chip(onClick: () -> Unit) = TextView(context).apply {
+        setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x88000000.toInt())
+        setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
+        setOnClickListener { onClick() }
+    }
+    private val fitChip = chip {
+        this.fit = (this.fit + 1) % 3; refreshChips(); onFit(this.fit)
+    }
+    private val speedChip = chip {
+        val i = speeds.indexOf(seekSec).let { if (it < 0) 2 else it }
+        seekSec = speeds[(i + 1) % speeds.size]; refreshChips(); onSeekSecChanged(seekSec)
+    }
+
+    init {
+        addView(label, LayoutParams(-2, -2, Gravity.CENTER))
+        val row = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
+        }
+        addView(row, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (12 * d).toInt(); rightMargin = (12 * d).toInt() })
+        refreshChips()
+    }
+
+    private fun refreshChips() {
+        fitChip.text = "맞춤: ${fitNames[fit]}"
+        speedChip.text = "탐색 ${seekSec}초/폭"
+    }
+
+    private fun secFor(dx: Float) = (dx / width * seekSec).toInt()
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false }
-            MotionEvent.ACTION_MOVE -> if (!dragging && e.pointerCount == 1) {
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; mode = 0 }
+            MotionEvent.ACTION_MOVE -> if (mode == 0 && e.pointerCount == 1) {
                 val dx = e.x - downX; val dy = e.y - downY
-                if (abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) dragging = true
+                if (abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) mode = 1
+                else if (abs(dy) > slop * 2 && abs(dy) > abs(dx) * 1.5f) {
+                    mode = if (downX < width / 2f) 2 else 3
+                    val cur = win.attributes.screenBrightness
+                    startBright = if (cur < 0f) 0.5f else cur
+                    startVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                }
             }
         }
-        return dragging
+        return mode != 0
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (dragging) {
-                sec = secFor(e.x - downX)
-                label.text = (if (sec >= 0) "+" else "") + sec + "s"; label.visibility = VISIBLE
+            MotionEvent.ACTION_MOVE -> when (mode) {
+                1 -> {
+                    sec = secFor(e.x - downX)
+                    show((if (sec >= 0) "+" else "") + sec + "s")
+                }
+                2 -> {
+                    val v = (startBright + (downY - e.y) / height * 1.2f).coerceIn(0.02f, 1f)
+                    win.attributes = win.attributes.apply { screenBrightness = v }
+                    show("밝기 ${(v * 100).toInt()}%")
+                }
+                3 -> {
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val v = (startVol + (downY - e.y) / height * 1.2f * max).toInt().coerceIn(0, max)
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+                    show("음량 ${v * 100 / max}%")
+                }
             }
-            MotionEvent.ACTION_UP -> { if (dragging && sec != 0) onSeek(sec); reset() }
+            MotionEvent.ACTION_UP -> { if (mode == 1 && sec != 0) onSeek(sec); reset() }
             MotionEvent.ACTION_CANCEL -> reset()
         }
         return true
     }
 
-    private fun reset() { dragging = false; sec = 0; label.visibility = GONE }
+    private fun show(t: String) { label.text = t; label.visibility = VISIBLE }
+    private fun reset() { mode = 0; sec = 0; label.visibility = GONE }
 }

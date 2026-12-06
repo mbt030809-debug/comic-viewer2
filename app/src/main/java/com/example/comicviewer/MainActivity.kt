@@ -254,7 +254,11 @@ class MainActivity : Activity() {
                 prevOrientation = requestedOrientation
                 requestedOrientation = videoOrientation()
                 view.setBackgroundColor(Color.BLACK)
-                val layer = VideoLayer(this@MainActivity) { sec -> seekVideo(sec) }
+                val layer = VideoLayer(this@MainActivity, prefs.videoSeekSec, prefs.videoFit,
+                    { sec -> seekVideo(sec) },
+                    { m -> prefs.videoFit = m; web.evaluateJavascript(WebScripts.videoFit(m), null) },
+                    { sp -> prefs.videoSeekSec = sp })
+                for (t in longArrayOf(400, 1200, 2500)) pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
                 layer.addView(view, ViewGroup.LayoutParams(-1, -1))
                 videoLayer = layer
                 (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
