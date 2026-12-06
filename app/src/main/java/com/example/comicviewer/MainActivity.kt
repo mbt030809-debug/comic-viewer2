@@ -369,9 +369,11 @@ class MainActivity : Activity() {
                         val minO = if (canHide) 0f else barH
                         val maxO = if (canShow) barH else 0f
                         val next = (barOffset + dy).coerceIn(minO, maxO)
-                        if (next != barOffset) {
+                        val consumed = next - barOffset
+                        if (consumed != 0f) {
                             lastDy = dy
                             applyBarOffset(next, barH)
+                            e.offsetLocation(0f, -consumed)
                             if (next < barH && urlInput.hasFocus()) urlInput.clearFocus()
                         }
                     }
@@ -894,10 +896,11 @@ class MainActivity : Activity() {
                 if (insets.isVisible(WindowInsets.Type.statusBars())) barInset = insets.getInsets(WindowInsets.Type.statusBars()).top
             } else if (!full && top > 0) barInset = top
             if (bottom > 0) navInset = bottom
-            if (bar.paddingTop != top || bar.paddingLeft != left || bar.paddingRight != right) {
-                bar.setPadding(left, top, right, 0)
+            val padTop = if (barInset > 0) barInset else top
+            if (bar.paddingTop != padTop || bar.paddingLeft != left || bar.paddingRight != right) {
+                bar.setPadding(left, padTop, right, 0)
                 if (!full && menuAnim?.isRunning != true) {
-                    bar.post { if (!full && menuAnim?.isRunning != true) applyBarOffset(menuHeightPx(false).toFloat(), menuHeightPx(false).toFloat()) }
+                    bar.post { if (!full && menuAnim?.isRunning != true) { val h = menuHeightPx(false).toFloat(); applyBarOffset(h, h) } }
                 }
             }
             insets
