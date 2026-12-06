@@ -37,7 +37,7 @@ class RegionEditor(
     fun show(root: FrameLayout, web: WebView, insetL: Int, insetR: Int, bottomNavInset: Int) {
         close()
         val density = activity.resources.displayMetrics.density
-        val lpw = web.layoutParams as FrameLayout.LayoutParams
+        val lpw = web.layoutParams as android.view.ViewGroup.MarginLayoutParams
         val webL = lpw.leftMargin.toFloat()
         val fullW = web.width.toFloat().coerceAtLeast(1f)
         val webW = if (prefs.two) (fullW - prefs.gap * density) / 2f else fullW

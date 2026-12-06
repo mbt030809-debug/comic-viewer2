@@ -791,7 +791,7 @@ class MainActivity : Activity() {
     private fun applyScale() {
         val rw = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
         val m = (rw * (100 - prefs.getImgScale(expanded)) / 200f).toInt()
-        val lp = web.layoutParams as FrameLayout.LayoutParams
+        val lp = web.layoutParams as ViewGroup.MarginLayoutParams
         if (lp.leftMargin != m + insetL || lp.rightMargin != m + insetR) {
             lp.leftMargin = m + insetL
             lp.rightMargin = m + insetR
@@ -901,41 +901,33 @@ class MainActivity : Activity() {
         full = v; fullLockUntil = System.currentTimeMillis() + 500
         if (v) urlInput.clearFocus()
         val h = menuHeightPx(applyPadding = !v).coerceAtLeast(1)
-        val from = topBar.translationY + h
+        val curH = if (topBar.visibility == View.GONE) 0 else topBar.height.takeIf { it > 0 } ?: h
+        val targetH = if (v) 0 else h
         menuAnim?.cancel()
-        topBar.visibility = View.VISIBLE
-        val target = if (v) 0f else h.toFloat()
         if (prefs.calmMode) {
-            topBar.translationY = target - h
-            topBar.alpha = if (v) 0f else 1f
-            if (v) topBar.visibility = View.INVISIBLE
+            topBar.layoutParams = topBar.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+            topBar.alpha = 1f
+            topBar.visibility = if (v) View.GONE else View.VISIBLE
             applySystemBars(v)
             return
         }
-        topBar.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        web.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        menuAnim = ValueAnimator.ofFloat(from, target).apply {
-            duration = 260
+        topBar.visibility = View.VISIBLE
+        menuAnim = ValueAnimator.ofInt(curH, targetH).apply {
+            duration = 220
             interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
             addUpdateListener {
-                val ty = it.animatedValue as Float
-                topBar.translationY = ty - h
-                topBar.alpha = (ty / h).coerceIn(0f, 1f)
+                val ah = it.animatedValue as Int
+                topBar.layoutParams = topBar.layoutParams.apply { height = ah }
+                topBar.alpha = (ah.toFloat() / h).coerceIn(0f, 1f)
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
-                override fun onAnimationCancel(a: Animator) {
-                    cancelled = true
-                    topBar.setLayerType(View.LAYER_TYPE_NONE, null)
-                    web.setLayerType(View.LAYER_TYPE_NONE, null)
-                }
+                override fun onAnimationCancel(a: Animator) { cancelled = true }
                 override fun onAnimationEnd(a: Animator) {
-                    topBar.setLayerType(View.LAYER_TYPE_NONE, null)
-                    web.setLayerType(View.LAYER_TYPE_NONE, null)
                     if (!cancelled) {
-                        if (full) {
-                            topBar.visibility = View.INVISIBLE
-                        }
+                        topBar.layoutParams = topBar.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                        topBar.alpha = 1f
+                        if (full) topBar.visibility = View.GONE
                         applySystemBars(full)
                     }
                 }
@@ -947,9 +939,10 @@ class MainActivity : Activity() {
     private fun visTop(fullState: Boolean = full): Int = 0
 
     private fun visibleH(fullState: Boolean = full): Int {
-        if (fullState) return web.height
+        val rootH = findViewById<View>(R.id.root).height.takeIf { it > 0 } ?: web.height
+        if (fullState) return rootH
         val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
-        return (web.height - barH - navInset).coerceAtLeast(1)
+        return (rootH - barH - navInset).coerceAtLeast(1)
     }
 
     private var atBottomShown = false
