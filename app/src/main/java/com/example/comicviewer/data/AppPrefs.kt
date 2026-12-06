@@ -11,6 +11,32 @@ class AppPrefs(context: Context) {
         get() = raw.getString("last", null)
         set(v) = raw.edit().putString("last", v).apply()
 
+    /** 방문한 최상위 주소(origin)별 방문 횟수: "origin\t횟수" 줄 단위 저장 */
+    private fun visits(): MutableMap<String, Int> =
+        (raw.getString("visits", "") ?: "").lines().mapNotNull { l ->
+            l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 1) }
+        }.toMap(LinkedHashMap())
+
+    fun addVisit(url: String) {
+        val a = url.indexOf("://").takeIf { it > 0 } ?: return
+        if (!url.startsWith("http")) return
+        val b = url.indexOf('/', a + 3).let { if (it < 0) url.length else it }
+        val origin = url.substring(0, b).lowercase() + "/"
+        val m = visits(); m[origin] = (m[origin] ?: 0) + 1
+        raw.edit().putString("visits", m.entries.sortedByDescending { it.value }.take(200).joinToString("\n") { "${it.key}\t${it.value}" }).apply()
+    }
+
+    /** 입력값이 호스트(www 제외)의 앞부분과 일치하는 주소를 우선, 포함하는 주소를 그다음, 방문 횟수 순으로 추천 */
+    fun suggest(q: String, max: Int = 5): List<String> {
+        val k = q.trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.")
+        if (k.isEmpty()) return emptyList()
+        fun host(o: String) = o.substringAfter("://").removePrefix("www.")
+        val v = visits().entries
+        return (v.filter { host(it.key).startsWith(k) }.sortedByDescending { it.value } +
+            v.filter { !host(it.key).startsWith(k) && host(it.key).contains(k) }.sortedByDescending { it.value })
+            .map { it.key }.filter { host(it) != k && host(it) != "$k/" }.take(max)
+    }
+
     var two: Boolean
         get() = raw.getBoolean("two", false)
         set(v) = raw.edit().putBoolean("two", v).apply()

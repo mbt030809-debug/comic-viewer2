@@ -47,7 +47,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.AutoCompleteTextView
+import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.Filter
+import android.widget.Filterable
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -83,7 +87,7 @@ class MainActivity : Activity() {
     private val analyzer = BandAnalyzer()
 
     private lateinit var web: WebView
-    private lateinit var urlInput: EditText
+    private lateinit var urlInput: AutoCompleteTextView
     private lateinit var topBar: View
     private lateinit var autoBtn: Button
     private lateinit var twoBtn: View
@@ -145,6 +149,7 @@ class MainActivity : Activity() {
 
         web = findViewById(R.id.web)
         urlInput = findViewById(R.id.urlInput)
+        setupUrlSuggest()
         urlInput.setOnFocusChangeListener { _, has ->
             if (has) {
                 val t = urlInput.text.toString()
@@ -517,8 +522,43 @@ class MainActivity : Activity() {
     private fun syncUrl(u: String?) {
         if (u.isNullOrEmpty() || u == "about:blank") return
         prefs.lastUrl = u
+        prefs.addVisit(u)
         if (tabStore.updateActive(url = u)) renderTabs()
         showUrl(u)
+    }
+
+    // 웹브라우저처럼: 입력 중 이전에 방문한 최상위 주소를 추천
+    private fun setupUrlSuggest() {
+        val items = ArrayList<String>()
+        val ad = object : BaseAdapter(), Filterable {
+            // 필터링은 TextWatcher에서 직접 하므로 AutoCompleteTextView의 필터는 통과만 시킨다
+            override fun getFilter() = object : Filter() {
+                override fun performFiltering(c: CharSequence?) = FilterResults().apply { values = items; count = items.size }
+                override fun publishResults(c: CharSequence?, r: FilterResults?) {}
+            }
+            override fun getCount() = items.size
+            override fun getItem(i: Int) = items[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, cv: View?, p: ViewGroup): View =
+                ((cv as? TextView) ?: TextView(this@MainActivity).apply {
+                    setTextColor(getColor(R.color.txt)); textSize = 14f
+                    setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                    maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                }).also { it.text = items[i].removePrefix("https://").removePrefix("http://").removeSuffix("/") }
+        }
+        urlInput.setAdapter(ad)
+        urlInput.setDropDownBackgroundDrawable(android.graphics.drawable.ColorDrawable(getColor(R.color.bar)))
+        urlInput.setOnItemClickListener { _, _, i, _ -> go(items[i]) }
+        urlInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                items.clear()
+                if (urlInput.hasFocus() && true) items.addAll(prefs.suggest(s?.toString() ?: ""))
+                ad.notifyDataSetChanged()
+                if (items.isEmpty()) urlInput.dismissDropDown() else if (urlInput.windowToken != null) urlInput.showDropDown()
+            }
+        })
     }
 
     private var shownUrl: String? = null
