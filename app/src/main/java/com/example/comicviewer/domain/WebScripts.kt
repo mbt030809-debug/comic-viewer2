@@ -2,10 +2,25 @@ package com.example.comicviewer.domain
 
 /** 웹뷰에 주입하는 JavaScript 모음 (두쪽 보기, 이미지 위치 수집, 다음화 탐색, 광고 제거 박스) */
 object WebScripts {
-    /** 사용자가 탭한 <video>를 기억하고 앱에 알린다 (페이지당 1회 등록) */
+    /** 사용자가 탭한 <video>를 기억하고 앱에 알린다. __cvWantFs=1이면 클릭 제스처 안에서 바로 전체화면 요청 */
     const val VIDEO_PICK = """(function(){
 if(window.__cvPick)return;window.__cvPick=1;
+function openFs(){
+ var vs=[].slice.call(document.querySelectorAll('video'));
+ vs.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight});
+ var v=(window.__cvVideo&&document.contains(window.__cvVideo))?window.__cvVideo:vs[0];
+ if(!v){__cvBridge.videoResult(false);return;}
+ try{
+  var f=v.requestFullscreen||v.webkitRequestFullscreen;
+  if(f){var p=f.call(v);if(p&&p.catch)p.catch(function(){__cvBridge.videoResult(false)});}
+  else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}
+  else __cvBridge.videoResult(false);
+ }catch(x){__cvBridge.videoResult(false)}
+}
 document.addEventListener('click',function(e){
+ if(window.__cvWantFs){
+  window.__cvWantFs=0;e.stopImmediatePropagation();e.preventDefault();openFs();return;
+ }
  var v=null;
  try{var els=document.elementsFromPoint(e.clientX,e.clientY);
   for(var i=0;i<els.length;i++){if(els[i].tagName=='VIDEO'){v=els[i];break}}}catch(x){}

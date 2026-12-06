@@ -254,12 +254,13 @@ class MainActivity : Activity() {
                 prevOrientation = requestedOrientation
                 requestedOrientation = videoOrientation()
                 view.setBackgroundColor(Color.BLACK)
+                (view.parent as? ViewGroup)?.removeView(view)
                 val layer = VideoLayer(this@MainActivity, prefs.videoSeekSec, prefs.videoFit,
                     { sec -> seekVideo(sec) },
                     { m -> prefs.videoFit = m; web.evaluateJavascript(WebScripts.videoFit(m), null) },
                     { sp -> prefs.videoSeekSec = sp })
                 for (t in longArrayOf(400, 1200, 2500)) pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
-                layer.addView(view, ViewGroup.LayoutParams(-1, -1))
+                layer.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
                 videoLayer = layer
                 (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
                 applySystemBars(true)
@@ -429,6 +430,7 @@ class MainActivity : Activity() {
     }
 
     private fun onWidthChanged() {
+        if (videoView != null) return
         regionEditor.close()
         applyScale()
         if (prefs.foldAutoTwo) {
@@ -451,9 +453,16 @@ class MainActivity : Activity() {
         else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
-    /** 페이지에서 가장 큰 <video>를 찾아 전체화면 요청 */
+    /** 페이지에서 가장 큰 <video>를 찾아 전체화면 요청 (User Gesture 확보용 합성 탭 전달) */
     private fun enterVideoFullscreen() {
-        web.evaluateJavascript(WebScripts.VIDEO_FULLSCREEN, null)
+        web.evaluateJavascript(WebScripts.VIDEO_PICK + ";window.__cvWantFs=1;") {
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
+            val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)
+            web.dispatchTouchEvent(down)
+            web.dispatchTouchEvent(up)
+            down.recycle(); up.recycle()
+        }
     }
 
     private fun seekVideo(sec: Int) {
@@ -462,13 +471,15 @@ class MainActivity : Activity() {
     private var videoCb: WebChromeClient.CustomViewCallback? = null
     private var prevOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-    /** 웹 영상 전체화면 종료: 커스텀 뷰 제거, 방향·시스템 바 복원 */
+    /** 웹 영상 전체화면 종료: 커스텀 뷰 제거, 방향·밝기·시스템 바 복원 */
     private fun exitVideo(): Boolean {
-        val v = videoView ?: return false
+        if (videoView == null) return false
+        videoLayer?.removeAllViews()
         (window.decorView as ViewGroup).removeView(videoLayer)
         videoLayer = null
         videoView = null
         videoCb?.onCustomViewHidden(); videoCb = null
+        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         requestedOrientation = prevOrientation
         applySystemBars(full)
         return true
@@ -537,22 +548,22 @@ class MainActivity : Activity() {
         val ad = object : BaseAdapter(), Filterable {
             // 필터링은 TextWatcher에서 직접 하므로 AutoCompleteTextView의 필터는 통과만 시킨다
             override fun getFilter() = object : Filter() {
-                override fun performFiltering(c: CharSequence?) = FilterResults().apply { values = items; count = items.size }
+                override fun performFiltering(c: CharSequence?) = FilterResults()
                 override fun publishResults(c: CharSequence?, r: FilterResults?) {}
             }
             override fun getCount() = items.size
-            override fun getItem(i: Int) = items[i]
+            override fun getItem(i: Int) = items.getOrNull(i) ?: ""
             override fun getItemId(i: Int) = i.toLong()
             override fun getView(i: Int, cv: View?, p: ViewGroup): View =
                 ((cv as? TextView) ?: TextView(this@MainActivity).apply {
                     setTextColor(getColor(R.color.txt)); textSize = 14f
                     setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                }).also { it.text = items[i].removePrefix("https://").removePrefix("http://").removeSuffix("/") }
+                }).also { it.text = (items.getOrNull(i) ?: "").removePrefix("https://").removePrefix("http://").removeSuffix("/") }
         }
         urlInput.setAdapter(ad)
         urlInput.setDropDownBackgroundDrawable(android.graphics.drawable.ColorDrawable(getColor(R.color.bar)))
-        urlInput.setOnItemClickListener { _, _, i, _ -> go(items[i]) }
+        urlInput.setOnItemClickListener { _, _, _, _ -> go(urlInput.text.toString()) }
         urlInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -582,11 +593,16 @@ class MainActivity : Activity() {
 
     private fun go(raw: String) {
         resumeAuto = false
+        urlInput.dismissDropDown()
         urlInput.clearFocus()
         var u = raw.trim(); if (u.isEmpty()) return
-        if (!u.contains("://")) {
-            u = if (u.contains(".") && !u.contains(" ")) "https://$u"
+        val hasScheme = u.contains("://")
+        val validWebScheme = u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)
+        if (!hasScheme) {
+            u = if (u.contains(".") && !u.contains(" ") && !u.startsWith(".") && !u.endsWith(".")) "https://$u"
             else "https://www.google.com/search?q=" + URLEncoder.encode(u, "utf-8")
+        } else if (!validWebScheme || u.substringAfter("://").substringBefore('/').isBlank()) {
+            u = "https://www.google.com/search?q=" + URLEncoder.encode(u, "utf-8")
         }
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlInput.windowToken, 0)
         showUrl(u)

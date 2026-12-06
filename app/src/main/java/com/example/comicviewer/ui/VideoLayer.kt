@@ -71,7 +71,7 @@ class VideoLayer(
         speedChip.text = "탐색 ${seekSec}초/폭"
     }
 
-    private fun secFor(dx: Float) = (dx / width * seekSec).toInt()
+    private fun secFor(dx: Float) = if (width <= 0) 0 else (dx / width * seekSec).toInt()
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
@@ -97,13 +97,13 @@ class VideoLayer(
                     sec = secFor(e.x - downX)
                     show((if (sec >= 0) "+" else "") + sec + "s")
                 }
-                2 -> {
+                2 -> if (height > 0) {
                     val v = (startBright + (downY - e.y) / height * 1.2f).coerceIn(0.02f, 1f)
                     win.attributes = win.attributes.apply { screenBrightness = v }
                     show("밝기 ${(v * 100).toInt()}%")
                 }
-                3 -> {
-                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                3 -> if (height > 0) {
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     val v = (startVol + (downY - e.y) / height * 1.2f * max).toInt().coerceIn(0, max)
                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
                     show("음량 ${v * 100 / max}%")
