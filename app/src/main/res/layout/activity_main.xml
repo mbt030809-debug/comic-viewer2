@@ -30,7 +30,8 @@
                         android:layout_height="match_parent" android:background="@null" android:hint="웹 주소 입력"
                         android:inputType="textUri" android:imeOptions="actionGo|flagNoExtractUi" android:singleLine="true" android:ellipsize="end" android:gravity="center_vertical"
                         android:textSize="13sp" android:textColor="@color/txt" android:textColorHint="@color/txt3"
-                        android:paddingStart="6dp" android:paddingEnd="6dp" android:selectAllOnFocus="true" />
+                        android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingTop="0dp" android:paddingBottom="0dp"
+                        android:includeFontPadding="false" android:selectAllOnFocus="true" />
                 </LinearLayout>
                 <ImageView android:id="@+id/goBtn" android:layout_width="32dp" android:layout_height="32dp"
                     android:padding="7dp" android:src="@drawable/ic_go" android:tint="@color/on_accent"

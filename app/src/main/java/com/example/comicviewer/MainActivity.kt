@@ -28,6 +28,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewConfiguration
@@ -340,18 +341,26 @@ class MainActivity : Activity() {
                 return s != "http" && s != "https"
             }
         }
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val vc = ViewConfiguration.get(this)
+        val touchSlop = vc.scaledTouchSlop
+        val minFling = vc.scaledMinimumFlingVelocity
+        val maxFling = vc.scaledMaximumFlingVelocity.toFloat()
         var downRawX = 0f; var downRawY = 0f; var lastRawY = 0f; var lastDy = 0f
-        var draggingBar = false; var barH = 0f
+        var draggingBar = false; var barMoved = false; var barH = 0f
+        var vt: VelocityTracker? = null
         web.setOnTouchListener { _, e ->
+            // rawY 기준으로 속도 추적(툴바 이동 중에도 진짜 손가락 플링 속도 보존)
+            val rawEv = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(rawEv) }
                     downRawX = e.rawX; downRawY = e.rawY; lastRawY = e.rawY; lastDy = 0f
-                    draggingBar = false
+                    draggingBar = false; barMoved = false
                     barH = menuHeightPx(applyPadding = !full).coerceAtLeast(1).toFloat()
                     touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    vt?.addMovement(rawEv)
                     val dy = e.rawY - lastRawY
                     lastRawY = e.rawY
                     if (!draggingBar) {
@@ -370,6 +379,7 @@ class MainActivity : Activity() {
                         val next = (barOffset + dy).coerceIn(minO, maxO)
                         val consumed = next - barOffset
                         if (consumed != 0f) {
+                            barMoved = true
                             lastDy = dy
                             applyBarOffset(next, barH)
                             e.offsetLocation(0f, -consumed)
@@ -378,18 +388,29 @@ class MainActivity : Activity() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    vt?.addMovement(rawEv)
+                    val vy = vt?.let { it.computeCurrentVelocity(1000, maxFling); it.yVelocity } ?: 0f
+                    vt?.recycle(); vt = null
                     touching = false; touchEndAt = System.currentTimeMillis()
                     if (draggingBar) {
                         draggingBar = false
                         val open = when {
+                            vy > minFling && barOffset > 0f -> true
+                            vy < -minFling && barOffset < barH -> false
                             lastDy > 2f && barOffset > barH * 0.2f -> true
                             lastDy < -2f && barOffset < barH * 0.8f -> false
                             else -> barOffset >= barH * 0.5f
                         }
                         snapBar(hide = !open, h = barH)
+                        // 툴바 이동으로 WebView 로컬 속도가 줄어든 경우 원래 손가락 플링 속도를 이어줌
+                        if (barMoved && e.actionMasked == MotionEvent.ACTION_UP && abs(vy) > minFling) {
+                            web.post { web.flingScroll(0, (-vy).toInt()) }
+                        }
                     }
+                    barMoved = false
                 }
             }
+            rawEv.recycle()
             false
         }
         web.setOnScrollChangeListener { _, _, _, _, _ -> onScrolled() }
