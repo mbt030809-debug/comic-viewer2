@@ -316,18 +316,20 @@ class MainActivity : Activity() {
                 return s != "http" && s != "https"
             }
         }
-        var swipeY = 0f; var swipeDown = 0f
+        var swipeY = 0f; var swipeDown = 0f; var swipeUp = 0f
         web.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                // 손가락을 아래로 쓸어내리면(실제 스크롤 여부와 무관) 상단 메뉴 표시
+                // 스와이프로만 메뉴 토글: 아래로 쓸면 표시, 위로 쓸면 접힘(스크롤 위치와 무관)
                 MotionEvent.ACTION_MOVE -> {
                     val d = e.y - swipeY; swipeY = e.y
                     swipeDown = if (d > 0) swipeDown + d else 0f
+                    swipeUp = if (d < 0) swipeUp - d else 0f
+                    if (swipeUp > 60 * density && !full && System.currentTimeMillis() > fullLockUntil) { swipeUp = 0f; setFull(true) }
                     if (swipeDown > 60 * density && full && System.currentTimeMillis() > fullLockUntil) { swipeDown = 0f; setFull(false) }
                 }
             }
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { swipeY = e.y; swipeDown = 0f; touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false) }
+                MotionEvent.ACTION_DOWN -> { swipeY = e.y; swipeDown = 0f; swipeUp = 0f; touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false) }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; touchEndAt = System.currentTimeMillis() }
             }
             false
@@ -720,7 +722,6 @@ class MainActivity : Activity() {
     // ---- 전체화면 & 시스템 바 ----
     private var full = false
     private var fullLockUntil = 0L
-    private var dyAcc = 0
     private var touching = false
     private var touchEndAt = 0L
 
@@ -802,7 +803,7 @@ class MainActivity : Activity() {
         if (v && editMode) return
         if (!v && adBlockMode) return
         if (full == v) return
-        full = v; fullLockUntil = System.currentTimeMillis() + 500; dyAcc = 0
+        full = v; fullLockUntil = System.currentTimeMillis() + 500
         if (v) urlInput.clearFocus()
         val h = menuHeightPx(applyPadding = !v).coerceAtLeast(1)
         val from = topBar.translationY + h
@@ -928,10 +929,6 @@ class MainActivity : Activity() {
     private var lastScrollWork = 0L
     private fun onScrolled(y: Int, dy: Int) {
         if (System.currentTimeMillis() < quietUntil && !userScrolling()) { updateThumb(); return }
-        if (System.currentTimeMillis() > fullLockUntil) {
-            dyAcc = if ((dyAcc > 0) == (dy > 0)) dyAcc + dy else dy
-            if (dyAcc > 40) setFull(true) else if (userScrolling() && (dyAcc < -140 * density || y < 20)) setFull(false)
-        }
         val now = SystemClock.uptimeMillis()
         if (now - lastScrollWork < 33) return
         lastScrollWork = now
