@@ -161,6 +161,7 @@ class MainActivity : Activity() {
             }
         }
         topBar = findViewById(R.id.topBar)
+        topBar.post { if (!full) { val h = topBar.height.takeIf { it > 0 }?.toFloat() ?: menuHeightPx(false).toFloat(); applyBarOffset(h, h) } }
         autoBtn = findViewById(R.id.autoBtn)
         twoBtn = findViewById(R.id.twoBtn)
         nextBtn = findViewById(R.id.nextBtn)
@@ -340,21 +341,53 @@ class MainActivity : Activity() {
                 return s != "http" && s != "https"
             }
         }
-        var swipeY = 0f; var swipeDown = 0f; var swipeUp = 0f
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var downRawX = 0f; var downRawY = 0f; var lastRawY = 0f; var lastDy = 0f
+        var draggingBar = false; var barH = 0f
         web.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                // 스와이프로 메뉴 토글 (탭 토글은 JS에서 버튼/링크 제외 후 toggleMenu 호출)
-                MotionEvent.ACTION_MOVE -> {
-                    val d = e.y - swipeY; swipeY = e.y
-                    swipeDown = if (d > 0) swipeDown + d else 0f
-                    swipeUp = if (d < 0) swipeUp - d else 0f
-                    if (swipeUp > 60 * density && !full && System.currentTimeMillis() > fullLockUntil) { swipeUp = 0f; setFull(true) }
-                    if (swipeDown > 60 * density && full && System.currentTimeMillis() > fullLockUntil) { swipeDown = 0f; setFull(false) }
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = e.rawX; downRawY = e.rawY; lastRawY = e.rawY; lastDy = 0f
+                    draggingBar = false
+                    barH = menuHeightPx(applyPadding = !full).coerceAtLeast(1).toFloat()
+                    touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false)
                 }
-            }
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { swipeY = e.y; swipeDown = 0f; swipeUp = 0f; touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; touchEndAt = System.currentTimeMillis() }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - lastRawY
+                    lastRawY = e.rawY
+                    if (!draggingBar) {
+                        val adx = abs(e.rawX - downRawX); val ady = abs(e.rawY - downRawY)
+                        if (ady > touchSlop && ady > adx * 1.2f && System.currentTimeMillis() > fullLockUntil) {
+                            draggingBar = true
+                            menuAnim?.cancel()
+                            topBar.visibility = View.VISIBLE
+                        }
+                    }
+                    if (draggingBar && e.pointerCount == 1) {
+                        val canHide = !editMode
+                        val canShow = !adBlockMode
+                        val minO = if (canHide) 0f else barH
+                        val maxO = if (canShow) barH else 0f
+                        val next = (barOffset + dy).coerceIn(minO, maxO)
+                        if (next != barOffset) {
+                            lastDy = dy
+                            applyBarOffset(next, barH)
+                            if (next < barH && urlInput.hasFocus()) urlInput.clearFocus()
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touching = false; touchEndAt = System.currentTimeMillis()
+                    if (draggingBar) {
+                        draggingBar = false
+                        val open = when {
+                            lastDy > 2f && barOffset > barH * 0.2f -> true
+                            lastDy < -2f && barOffset < barH * 0.8f -> false
+                            else -> barOffset >= barH * 0.5f
+                        }
+                        snapBar(hide = !open, h = barH)
+                    }
+                }
             }
             false
         }
@@ -861,7 +894,12 @@ class MainActivity : Activity() {
                 if (insets.isVisible(WindowInsets.Type.statusBars())) barInset = insets.getInsets(WindowInsets.Type.statusBars()).top
             } else if (!full && top > 0) barInset = top
             if (bottom > 0) navInset = bottom
-            if (bar.paddingTop != top || bar.paddingLeft != left || bar.paddingRight != right) bar.setPadding(left, top, right, 0)
+            if (bar.paddingTop != top || bar.paddingLeft != left || bar.paddingRight != right) {
+                bar.setPadding(left, top, right, 0)
+                if (!full && menuAnim?.isRunning != true) {
+                    bar.post { if (!full && menuAnim?.isRunning != true) applyBarOffset(menuHeightPx(false).toFloat(), menuHeightPx(false).toFloat()) }
+                }
+            }
             insets
         }
         rootV.requestApplyInsets()
@@ -894,40 +932,39 @@ class MainActivity : Activity() {
         return topBar.measuredHeight
     }
 
-    private fun setFull(v: Boolean) {
-        if (v && editMode) return
-        if (!v && adBlockMode) return
-        if (full == v) return
-        full = v; fullLockUntil = System.currentTimeMillis() + 500
-        if (v) urlInput.clearFocus()
-        val h = menuHeightPx(applyPadding = !v).coerceAtLeast(1)
-        val curH = if (topBar.visibility == View.GONE) 0 else topBar.height.takeIf { it > 0 } ?: h
-        val targetH = if (v) 0 else h
+    private var barOffset = 0f // 0f = 완전 숨김, h = 완전 열림
+
+    private fun applyBarOffset(offset: Float, h: Float) {
+        barOffset = offset.coerceIn(0f, h)
+        topBar.translationY = barOffset - h
+        topBar.alpha = (barOffset / h.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        web.translationY = barOffset
+        topBar.visibility = if (barOffset <= 0.5f) View.INVISIBLE else View.VISIBLE
+    }
+
+    private fun snapBar(hide: Boolean, h: Float) {
+        if (hide && editMode) return
+        if (!hide && adBlockMode) return
+        full = hide
+        if (hide) urlInput.clearFocus()
+        val target = if (hide) 0f else h
         menuAnim?.cancel()
-        if (prefs.calmMode) {
-            topBar.layoutParams = topBar.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
-            topBar.alpha = 1f
-            topBar.visibility = if (v) View.GONE else View.VISIBLE
-            applySystemBars(v)
+        if (prefs.calmMode || abs(barOffset - target) < 1f) {
+            applyBarOffset(target, h)
+            applySystemBars(hide)
             return
         }
         topBar.visibility = View.VISIBLE
-        menuAnim = ValueAnimator.ofInt(curH, targetH).apply {
-            duration = 220
+        menuAnim = ValueAnimator.ofFloat(barOffset, target).apply {
+            duration = (180L * abs(target - barOffset) / h.coerceAtLeast(1f)).toLong().coerceIn(80L, 220L)
             interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-            addUpdateListener {
-                val ah = it.animatedValue as Int
-                topBar.layoutParams = topBar.layoutParams.apply { height = ah }
-                topBar.alpha = (ah.toFloat() / h).coerceIn(0f, 1f)
-            }
+            addUpdateListener { applyBarOffset(it.animatedValue as Float, h) }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(a: Animator) { cancelled = true }
                 override fun onAnimationEnd(a: Animator) {
                     if (!cancelled) {
-                        topBar.layoutParams = topBar.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
-                        topBar.alpha = 1f
-                        if (full) topBar.visibility = View.GONE
+                        applyBarOffset(if (full) 0f else h, h)
                         applySystemBars(full)
                     }
                 }
@@ -936,13 +973,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun setFull(v: Boolean) {
+        if (v && editMode) return
+        if (!v && adBlockMode) return
+        if (full == v && abs(barOffset - (if (v) 0f else menuHeightPx(false).toFloat())) < 1f) return
+        fullLockUntil = System.currentTimeMillis() + 300
+        val h = menuHeightPx(applyPadding = !v).coerceAtLeast(1).toFloat()
+        snapBar(hide = v, h = h)
+    }
+
     private fun visTop(fullState: Boolean = full): Int = 0
 
     private fun visibleH(fullState: Boolean = full): Int {
-        val rootH = findViewById<View>(R.id.root).height.takeIf { it > 0 } ?: web.height
-        if (fullState) return rootH
+        if (fullState) return web.height
         val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
-        return (rootH - barH - navInset).coerceAtLeast(1)
+        return (web.height - barH - navInset).coerceAtLeast(1)
     }
 
     private var atBottomShown = false
