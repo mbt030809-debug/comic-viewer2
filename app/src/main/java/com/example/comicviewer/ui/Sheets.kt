@@ -349,6 +349,7 @@ object Sheets {
                 prefs.setImgScale(cb.expanded, it); cb.onScaleChanged()
             }
             divider()
+            sw("음량 버튼으로 페이지 이동", prefs.volScroll) { prefs.volScroll = it }
             sw("화면 켜짐 유지", prefs.keepOn) { prefs.keepOn = it; cb.onKeepOnChanged() }
             sw("멀미 방지", prefs.calmMode) { prefs.calmMode = it; cb.onCalmChanged() }
         }

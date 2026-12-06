@@ -37,6 +37,11 @@ class AppPrefs(context: Context) {
             .map { it.key }.filter { host(it) != k && host(it) != "$k/" }.take(max)
     }
 
+    /** 음량 버튼으로 페이지 이동(끄면 시스템 음량 조절) */
+    var volScroll: Boolean
+        get() = raw.getBoolean("volScroll", true)
+        set(v) = raw.edit().putBoolean("volScroll", v).apply()
+
     var two: Boolean
         get() = raw.getBoolean("two", false)
         set(v) = raw.edit().putBoolean("two", v).apply()
