@@ -10,6 +10,7 @@ function openFs(){
  vs.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight});
  var v=(window.__cvVideo&&document.contains(window.__cvVideo))?window.__cvVideo:vs[0];
  if(!v){__cvBridge.videoResult(false);return;}
+ try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(x){}
  try{
   var f=v.requestFullscreen||v.webkitRequestFullscreen;
   if(f){var p=f.call(v);if(p&&p.catch)p.catch(function(){__cvBridge.videoResult(false)});}
@@ -25,8 +26,16 @@ document.addEventListener('click',function(e){
  try{var els=document.elementsFromPoint(e.clientX,e.clientY);
   for(var i=0;i<els.length;i++){if(els[i].tagName=='VIDEO'){v=els[i];break}}}catch(x){}
  if(!v&&e.target&&e.target.tagName=='VIDEO')v=e.target;
- if(v){window.__cvVideo=v;__cvBridge.videoPicked()}
+ if(v){window.__cvVideo=v;__cvBridge.videoPicked(true)}
+ else{window.__cvVideo=null;__cvBridge.videoPicked(false)}
 },true);
+})()"""
+
+    /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
+    const val VIDEO_PLAY = """(function(){
+var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
 
     /** 가장 큰 <video>를 전체화면으로 연다. 실패하면 브릿지로 알림 */

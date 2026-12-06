@@ -225,7 +225,7 @@ class MainActivity : Activity() {
                 adStore.syncHost(host, urlsJson)
             }
             @JavascriptInterface
-            fun videoPicked() { runOnUiThread { videoPicked = true; applyEditVisual() } }
+            fun videoPicked(on: Boolean) { runOnUiThread { videoPicked = on; applyEditVisual() } }
             @JavascriptInterface
             fun videoResult(ok: Boolean) {
                 if (!ok) runOnUiThread { Toast.makeText(this@MainActivity, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
@@ -266,6 +266,7 @@ class MainActivity : Activity() {
                     { m -> prefs.videoFit = m; web.evaluateJavascript(WebScripts.videoFit(m), null) },
                     { sp -> prefs.videoSeekSec = sp })
                 for (t in longArrayOf(400, 1200, 2500)) pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
+                pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.VIDEO_PLAY, null) }, 250)
                 layer.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
                 videoLayer = layer
                 (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
@@ -308,7 +309,10 @@ class MainActivity : Activity() {
                 pageHandler.postDelayed({ if (web.progress < 100) showLoad(100) }, 15000)
                 for (i in 1..8) pageHandler.postDelayed({ checkTitle() }, 1000L * i)
             }
-            override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) { syncUrl(u) }
+            override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
+                syncUrl(u)
+                if (videoPicked) { videoPicked = false; applyEditVisual() }
+            }
             override fun onPageFinished(v: WebView, u: String) {
                 titleFresh = true
                 syncUrl(u)
