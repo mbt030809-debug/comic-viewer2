@@ -91,16 +91,18 @@ function restoreAnchor(){
   for(var n=0;n<k.length;n++){if(!k[n].complete||!k[n].naturalHeight)ready=false;if(k[n].__cvi===anchor.cvi){cl=k[n];break}}
   if(cl&&ready)y=cl.offsetTop+anchor.frac*cl.offsetHeight;}
  else if(strips[0].offsetHeight>window.innerHeight)y=anchor.ratio*strips[0].offsetHeight;
+ if(userTouched){anchorDone=1;window.__cvReady=1;return}
  if(y!==null||anchorTries>40){if(y!==null){window.scrollTo(0,y);upd()}anchorDone=1;window.__cvReady=1}}
 function lazySrc(i){var n=['data-src','data-original','data-lazy-src','data-lazy','data-url','data-origin','data-echo','lazy-src','data-actualsrc'];
  for(var k=0;k<n.length;k++){var v=i.getAttribute(n[k]);if(v&&/^(https?:)?\/\/|^\/|\.(jpe?g|png|webp|gif)/i.test(v))return v}
  return null}
-var swept=0;
+var swept=0,userTouched=0;
+try{window.addEventListener('touchstart',function(){userTouched=1},{passive:true,capture:true})}catch(e){}
 function needSweep(imgs){return imgs.some(function(i){return !i.naturalWidth&&!lazySrc(i)&&i.loading!='lazy'&&(!i.getAttribute('src')||i.getBoundingClientRect().height>=100)})}
 function sweep(){swept=1;var st=box('cv-diag','bottom:12px');st.textContent='두쪽 보기: 이미지 불러오는 중...';
- var y=0,n=0;(function step(){var H=window.innerHeight;window.scrollTo(0,y);y+=H*0.8;n++;
+ var y=0,n=0;(function step(){if(userTouched){st.remove();swept=2;tick();return}var H=window.innerHeight;window.scrollTo(0,y);y+=H*0.8;n++;
   if(y<document.documentElement.scrollHeight&&n<30)setTimeout(step,120);
-  else setTimeout(function(){window.scrollTo(0,0);st.remove();swept=2;tick()},500)})();}
+  else setTimeout(function(){if(!userTouched)window.scrollTo(0,0);st.remove();swept=2;tick()},500)})();}
 function collapse(e){e.style.display='none';var hs=[e];e.__cvhs=hs;var p=e.parentElement;
  while(p&&p!==document.body&&p!==document.documentElement&&!p.closest('.cv-keep')){
   var vis=[].some.call(p.children,function(c){if(c===e||c.style.display==='none'||getComputedStyle(c).display==='none')return false;

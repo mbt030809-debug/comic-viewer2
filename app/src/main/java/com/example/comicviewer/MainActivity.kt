@@ -163,7 +163,7 @@ class MainActivity : Activity() {
         tabRow = findViewById(R.id.tabRow)
         topBar.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
             if (!full && menuAnim?.isRunning != true && b - t != ob - ot) {
-                web.translationY = (b - t).toFloat()
+                setWebTop(b - t)
             }
         }
 
@@ -294,6 +294,8 @@ class MainActivity : Activity() {
                 pageAnim?.cancel()
                 stopHold()
                 syncUrl(u)
+                pageHandler.postDelayed({ if (web.progress < 100) showLoad(100) }, 15000)
+                for (i in 1..8) pageHandler.postDelayed({ checkTitle() }, 1000L * i)
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) { syncUrl(u) }
             override fun onPageFinished(v: WebView, u: String) {
@@ -715,7 +717,8 @@ class MainActivity : Activity() {
 
     private fun injectScript() {
         snapInfo = null
-        if (prefs.two) quietUntil = System.currentTimeMillis() + 9000
+        if (!prefs.two) return
+        quietUntil = System.currentTimeMillis() + 9000
         web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
     }
 
@@ -814,7 +817,7 @@ class MainActivity : Activity() {
         if (prefs.calmMode) {
             topBar.translationY = target - h
             topBar.alpha = if (v) 0f else 1f
-            web.translationY = target
+            setWebTop(target.toInt())
             if (v) topBar.visibility = View.INVISIBLE
             applySystemBars(v)
             return
@@ -828,7 +831,7 @@ class MainActivity : Activity() {
                 val ty = it.animatedValue as Float
                 topBar.translationY = ty - h
                 topBar.alpha = (ty / h).coerceIn(0f, 1f)
-                web.translationY = ty
+                setWebTop(ty.toInt())
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
@@ -843,7 +846,7 @@ class MainActivity : Activity() {
                     if (!cancelled) {
                         if (full) {
                             topBar.visibility = View.INVISIBLE
-                            web.translationY = 0f
+                            setWebTop(0)
                         }
                         applySystemBars(full)
                     }
@@ -853,12 +856,17 @@ class MainActivity : Activity() {
         }
     }
 
+    // 메뉴 높이만큼 WebView 영역을 줄이는 레이아웃 방식(번역 이동 X → 아래 회색 영역 없음)
+    private fun setWebTop(px: Int) {
+        val lp = web.layoutParams as FrameLayout.LayoutParams
+        if (lp.topMargin != px) { lp.topMargin = px; web.layoutParams = lp }
+    }
+
     private fun visTop(fullState: Boolean = full): Int = 0
 
     private fun visibleH(fullState: Boolean = full): Int {
         if (fullState) return web.height
-        val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
-        return (web.height - barH - navInset).coerceAtLeast(1)
+        return (web.height - navInset).coerceAtLeast(1)
     }
 
     private var atBottomShown = false
@@ -1190,38 +1198,8 @@ class MainActivity : Activity() {
         store.savePos(ViewerStore.Pos(k, y, y / h, expanded, prefs.two, prefs.getImgScale(expanded)), sync)
     }
 
-    private fun restorePos(key: String) {
-        val p = store.loadPos().firstOrNull { it.key == key }
-        if (p == null || p.y < 50 || p.ratio >= ViewerStore.DONE_RATIO) { saving = true; return }
-        var tries = 0; var lastH = -1; var stable = 0
-        val sameLayout = p.exp == expanded && p.two == prefs.two && p.sc == prefs.getImgScale(expanded)
-        val r = object : Runnable {
-            fun step() {
-                val h = (web.contentHeight * density).toInt()
-                stable = if (h == lastH) stable + 1 else 0; lastH = h
-                val target = if (sameLayout) p.y else (p.ratio * h).toInt()
-                val ready = h >= target + web.height * 0.5 && (sameLayout || stable >= 3)
-                if (ready || ++tries > 30) {
-                    if (ready) web.scrollTo(0, target)
-                    saving = true
-                    return
-                }
-                pageHandler.postDelayed(this, 400)
-            }
-            override fun run() {
-                if (curKey != key) return
-                if (prefs.two) {
-                    web.evaluateJavascript("(window.__cvReady?1:0)") { v ->
-                        if (curKey == key) {
-                            if (v?.trim() == "1" || tries > 25) step()
-                            else { tries++; pageHandler.postDelayed(this, 400) }
-                        }
-                    }
-                } else step()
-            }
-        }
-        pageHandler.postDelayed(r, 400)
-    }
+    // 강제 스크롤 복원 제거: 위치 저장만 재개한다
+    private fun restorePos(key: String) { saving = true }
 
     // ---- 시트 열기 ----
     private fun sheetWidth() = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
