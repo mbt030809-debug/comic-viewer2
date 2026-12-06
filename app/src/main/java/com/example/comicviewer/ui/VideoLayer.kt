@@ -39,9 +39,11 @@ class VideoLayer(
     private var sec = 0
     private var startBright = 0f; private var startVol = 0
 
-    private val fitNames = arrayOf("가로 맞춤", "세로 맞춤", "전체 보기")
+    private val fitNames = arrayOf("가로", "세로", "전체")
     private val speeds = intArrayOf(30, 60, 120, 240, 480)
     private var fit = fit.coerceIn(0, 2)
+    private var tapX = 0f; private var tapY = 0f
+    private var tapMoved = false; private var tapOnUi = false
 
     private fun chip(onClick: () -> Unit) = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x88000000.toInt())
@@ -55,20 +57,41 @@ class VideoLayer(
         val i = speeds.indexOf(seekSec).let { if (it < 0) 2 else it }
         seekSec = speeds[(i + 1) % speeds.size]; refreshChips(); onSeekSecChanged(seekSec)
     }
+    private val row = android.widget.LinearLayout(context).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
+    }
 
     init {
         addView(label, LayoutParams(-2, -2, Gravity.CENTER))
-        val row = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
-        }
         addView(row, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (12 * d).toInt(); rightMargin = (12 * d).toInt() })
         refreshChips()
     }
 
     private fun refreshChips() {
-        fitChip.text = "맞춤: ${fitNames[fit]}"
-        speedChip.text = "탐색 ${seekSec}초/폭"
+        fitChip.text = fitNames[fit]
+        speedChip.text = "${seekSec}초"
+    }
+
+    private fun isInside(v: android.view.View, x: Float, y: Float) =
+        v.visibility == VISIBLE && x >= v.left && x <= v.right && y >= v.top && y <= v.bottom
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tapX = e.x; tapY = e.y; tapMoved = false
+                tapOnUi = isInside(row, e.x, e.y)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(e.x - tapX) > slop || abs(e.y - tapY) > slop) tapMoved = true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!tapMoved && mode == 0 && !tapOnUi) {
+                    row.visibility = if (row.visibility == VISIBLE) GONE else VISIBLE
+                }
+            }
+        }
+        return super.dispatchTouchEvent(e)
     }
 
     private fun secFor(dx: Float) = if (width <= 0) 0 else (dx / width * seekSec).toInt()
