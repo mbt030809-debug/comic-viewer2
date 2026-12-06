@@ -29,6 +29,16 @@ document.addEventListener('click',function(e){
  if(v){window.__cvVideo=v;__cvBridge.videoPicked(true)}
  else{window.__cvVideo=null;__cvBridge.videoPicked(false)}
 },true);
+var IS_INT='a,button,input,textarea,select,label,summary,video,audio,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[onclick],[contenteditable],.cv-keep';
+document.addEventListener('click',function(e){
+ if(e.defaultPrevented||!e.target||!e.target.closest)return;
+ if(e.target.closest(IS_INT))return;
+ var el=e.target;
+ for(var i=0;i<4&&el&&el!==document.body;i++,el=el.parentElement){
+  if(el.onclick||getComputedStyle(el).cursor==='pointer')return;
+ }
+ if(window.__cvBridge&&__cvBridge.toggleMenu)__cvBridge.toggleMenu();
+},false);
 })()"""
 
     /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */

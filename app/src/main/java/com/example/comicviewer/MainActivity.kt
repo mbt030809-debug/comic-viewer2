@@ -227,6 +227,10 @@ class MainActivity : Activity() {
             @JavascriptInterface
             fun videoPicked(on: Boolean) { runOnUiThread { videoPicked = on; applyEditVisual() } }
             @JavascriptInterface
+            fun toggleMenu() {
+                runOnUiThread { if (videoView == null && System.currentTimeMillis() > fullLockUntil) setFull(!full) }
+            }
+            @JavascriptInterface
             fun videoResult(ok: Boolean) {
                 if (!ok) runOnUiThread { Toast.makeText(this@MainActivity, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
             }
@@ -336,34 +340,21 @@ class MainActivity : Activity() {
                 return s != "http" && s != "https"
             }
         }
-        val tapSlop = ViewConfiguration.get(this).scaledTouchSlop
         var swipeY = 0f; var swipeDown = 0f; var swipeUp = 0f
-        var tapX = 0f; var tapY = 0f; var tapAt = 0L; var tapMoved = false
         web.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                // 스와이프 + 단순 탭으로 상단 메뉴 토글
+                // 스와이프로 메뉴 토글 (탭 토글은 JS에서 버튼/링크 제외 후 toggleMenu 호출)
                 MotionEvent.ACTION_MOVE -> {
                     val d = e.y - swipeY; swipeY = e.y
                     swipeDown = if (d > 0) swipeDown + d else 0f
                     swipeUp = if (d < 0) swipeUp - d else 0f
-                    if (abs(e.x - tapX) > tapSlop || abs(e.y - tapY) > tapSlop) tapMoved = true
                     if (swipeUp > 60 * density && !full && System.currentTimeMillis() > fullLockUntil) { swipeUp = 0f; setFull(true) }
                     if (swipeDown > 60 * density && full && System.currentTimeMillis() > fullLockUntil) { swipeDown = 0f; setFull(false) }
                 }
             }
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    swipeY = e.y; swipeDown = 0f; swipeUp = 0f
-                    tapX = e.x; tapY = e.y; tapAt = SystemClock.uptimeMillis(); tapMoved = false
-                    touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false)
-                }
-                MotionEvent.ACTION_UP -> {
-                    touching = false; touchEndAt = System.currentTimeMillis()
-                    if (!tapMoved && !(tapX == 1f && tapY == 1f) && SystemClock.uptimeMillis() - tapAt < 300 && System.currentTimeMillis() > fullLockUntil) {
-                        setFull(!full)
-                    }
-                }
-                MotionEvent.ACTION_CANCEL -> { touching = false; touchEndAt = System.currentTimeMillis() }
+                MotionEvent.ACTION_DOWN -> { swipeY = e.y; swipeDown = 0f; swipeUp = 0f; touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; touchEndAt = System.currentTimeMillis() }
             }
             false
         }
