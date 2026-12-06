@@ -161,11 +161,6 @@ class MainActivity : Activity() {
         nextBtn = findViewById(R.id.nextBtn)
         tabScroll = findViewById(R.id.tabScroll)
         tabRow = findViewById(R.id.tabRow)
-        topBar.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
-            if (!full && menuAnim?.isRunning != true && b - t != ob - ot) {
-                setWebTop(b - t)
-            }
-        }
 
         applyKeepOn()
         initScrollBar()
@@ -817,7 +812,6 @@ class MainActivity : Activity() {
         if (prefs.calmMode) {
             topBar.translationY = target - h
             topBar.alpha = if (v) 0f else 1f
-            setWebTop(target.toInt())
             if (v) topBar.visibility = View.INVISIBLE
             applySystemBars(v)
             return
@@ -831,7 +825,6 @@ class MainActivity : Activity() {
                 val ty = it.animatedValue as Float
                 topBar.translationY = ty - h
                 topBar.alpha = (ty / h).coerceIn(0f, 1f)
-                setWebTop(ty.toInt())
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
@@ -846,7 +839,6 @@ class MainActivity : Activity() {
                     if (!cancelled) {
                         if (full) {
                             topBar.visibility = View.INVISIBLE
-                            setWebTop(0)
                         }
                         applySystemBars(full)
                     }
@@ -856,17 +848,12 @@ class MainActivity : Activity() {
         }
     }
 
-    // 메뉴 높이만큼 WebView 영역을 줄이는 레이아웃 방식(번역 이동 X → 아래 회색 영역 없음)
-    private fun setWebTop(px: Int) {
-        val lp = web.layoutParams as FrameLayout.LayoutParams
-        if (lp.topMargin != px) { lp.topMargin = px; web.layoutParams = lp }
-    }
-
     private fun visTop(fullState: Boolean = full): Int = 0
 
     private fun visibleH(fullState: Boolean = full): Int {
         if (fullState) return web.height
-        return (web.height - navInset).coerceAtLeast(1)
+        val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
+        return (web.height - barH - navInset).coerceAtLeast(1)
     }
 
     private var atBottomShown = false
