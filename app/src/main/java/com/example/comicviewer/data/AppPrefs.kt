@@ -58,6 +58,10 @@ class AppPrefs(context: Context) {
         get() = raw.getBoolean("keepOn", true)
         set(v) = raw.edit().putBoolean("keepOn", v).apply()
 
+    var bypass: Boolean
+        get() = raw.getBoolean("bypass", true)
+        set(v) = raw.edit().putBoolean("bypass", v).apply()
+
     var autoPageMode: Boolean
         get() = raw.getBoolean("autoPage", false)
         set(v) = raw.edit().putBoolean("autoPage", v).apply()

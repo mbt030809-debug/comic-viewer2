@@ -64,6 +64,7 @@ import com.example.comicviewer.data.AppPrefs
 import com.example.comicviewer.data.TabStore
 import com.example.comicviewer.data.ViewerStore
 import com.example.comicviewer.domain.BandAnalyzer
+import com.example.comicviewer.domain.BypassProxy
 import com.example.comicviewer.domain.SnapEngine
 import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
@@ -138,6 +139,7 @@ class MainActivity : Activity() {
         setupEdgeToEdge()
 
         prefs = AppPrefs(this)
+        if (prefs.bypass) BypassProxy.apply(true)
         store = ViewerStore(prefs.raw)
         adStore = AdBlockStore(prefs.raw)
         tabStore = TabStore(prefs.raw)
