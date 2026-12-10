@@ -70,10 +70,13 @@ object BypassProxy {
                 val port = target.substringAfterLast(':').toIntOrNull() ?: 443
                 remote = connect(host, port)
                 c.getOutputStream().apply { write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray()); flush() }
-                val buf = ByteArray(16384)
-                val n = inp.read(buf)
+                val buf = ByteArray(17408)
+                var n = inp.read(buf)
                 if (n <= 0) { c.close(); remote.close(); return }
-                writeSplit(remote.getOutputStream(), buf, n, host)
+                val recLen = if (n >= 5 && buf[0] == 0x16.toByte()) ((buf[3].toInt() and 0xff) shl 8) or (buf[4].toInt() and 0xff) else -1
+                while (recLen > 0 && n < 5 + recLen && n < buf.size) { val k = inp.read(buf, n, minOf(5 + recLen, buf.size) - n); if (k < 0) break; n += k }
+                if (recLen > 1 && n >= 5 + recLen) writeRecordSplit(remote.getOutputStream(), buf, n, recLen, host)
+                else writeSplit(remote.getOutputStream(), buf, n, host)
             } else {
                 val u = URL(target)
                 val host = u.host
@@ -113,6 +116,23 @@ object BypassProxy {
     }
 
     /** 호스트 이름 중간에서 잘라 두 TCP 조각으로 전송(DPI가 SNI·Host를 한 번에 못 읽게). */
+    /** TLS ClientHello를 SNI 중간에서 두 TLS 레코드로 나눠 보낸다(TCP 분할을 재조립하는 통신사 DPI 대응). */
+    private fun writeRecordSplit(o: OutputStream, buf: ByteArray, n: Int, len: Int, host: String) {
+        val hb = host.toByteArray()
+        var idx = -1
+        outer@ for (i in 5..5 + len - hb.size) {
+            for (j in hb.indices) if (buf[i + j] != hb[j]) continue@outer
+            idx = i; break
+        }
+        val cut = if (idx > 5) (idx - 5 + maxOf(1, hb.size / 2)).coerceIn(1, len - 1) else 1
+        fun rec(off: Int, l: Int) = byteArrayOf(buf[0], buf[1], buf[2], (l shr 8).toByte(), l.toByte()) + buf.copyOfRange(5 + off, 5 + off + l)
+        o.write(rec(0, cut)); o.flush()
+        Thread.sleep(5)
+        o.write(rec(cut, len - cut))
+        if (n > 5 + len) o.write(buf, 5 + len, n - 5 - len)
+        o.flush()
+    }
+
     private fun writeSplit(o: OutputStream, buf: ByteArray, n: Int, host: String) {
         val hb = host.toByteArray()
         var idx = -1
