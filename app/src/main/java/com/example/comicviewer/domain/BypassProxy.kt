@@ -14,7 +14,12 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Callable
 import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import kotlin.concurrent.thread
 
@@ -25,6 +30,8 @@ import kotlin.concurrent.thread
 object BypassProxy {
     private var server: ServerSocket? = null
     private val dnsCache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
+    private val inflight = ConcurrentHashMap<String, Future<List<InetAddress>>>()
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
     private val now get() = System.currentTimeMillis()
 
     fun apply(on: Boolean) {
@@ -44,7 +51,7 @@ object BypassProxy {
         thread(isDaemon = true, name = "bypass-accept") {
             while (true) {
                 val c = try { ss.accept() } catch (_: Exception) { break }
-                thread(isDaemon = true) { handle(c) }
+                pool.execute { handle(c) }
             }
         }
         return ss.localPort
@@ -80,7 +87,7 @@ object BypassProxy {
             }
             c.soTimeout = 0
             val r = remote
-            thread(isDaemon = true) { pipe(r.getInputStream(), c.getOutputStream(), c, r) }
+            pool.execute { pipe(r.getInputStream(), c.getOutputStream(), c, r) }
             pipe(inp, r.getOutputStream(), c, r)
         } catch (_: Exception) {
             try { c.close() } catch (_: Exception) {}
@@ -130,31 +137,61 @@ object BypassProxy {
         }
     }
 
+    /** 여러 IP를 250ms 간격으로 동시에 시도해 먼저 붙는 쪽을 쓴다(Happy Eyeballs). */
     private fun connect(host: String, port: Int): Socket {
-        var last: Exception? = null
-        for (ip in resolve(host)) {
-            try {
-                return Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ip, port), 10000) }
-            } catch (e: Exception) { last = e }
+        val ips = resolve(host)
+        if (ips.size == 1) return Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ips[0], port), 8000) }
+        val won = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cs = ExecutorCompletionService<Socket>(pool)
+        val list = ips.take(3)
+        list.forEachIndexed { i, ip ->
+            cs.submit(Callable {
+                if (i > 0) Thread.sleep(250L * i)
+                if (won.get()) throw java.io.IOException("skip")
+                val s = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ip, port), 8000) }
+                if (!won.compareAndSet(false, true)) { s.close(); throw java.io.IOException("late") }
+                s
+            })
         }
-        throw last ?: java.io.IOException("resolve failed: $host")
+        var last: Exception? = null
+        repeat(list.size) {
+            try { return cs.take().get() } catch (e: Exception) { last = e }
+        }
+        throw last ?: java.io.IOException("connect failed: $host")
     }
 
     private fun resolve(host: String): List<InetAddress> {
         val h = host.trim('[', ']')
         if (h.all { it.isDigit() || it == '.' } || h.contains(':')) return listOf(InetAddress.getByName(h))
-        dnsCache[h]?.let { if (it.second > now) return it.first }
-        for (ep in listOf("https://1.1.1.1/dns-query?name=$h&type=A", "https://8.8.8.8/resolve?name=$h&type=A")) {
-            try {
-                val conn = URL(ep).openConnection() as HttpsURLConnection
-                conn.connectTimeout = 4000; conn.readTimeout = 4000
-                conn.setRequestProperty("Accept", "application/dns-json")
-                val ans = JSONObject(conn.inputStream.bufferedReader().readText()).optJSONArray("Answer") ?: continue
-                val ips = (0 until ans.length()).map { ans.getJSONObject(it) }.filter { it.optInt("type") == 1 }
-                    .map { InetAddress.getByName(it.getString("data")) }
-                if (ips.isNotEmpty()) { dnsCache[h] = ips to now + 300_000; return ips }
-            } catch (_: Exception) {}
+        dnsCache[h]?.let { (ips, exp) ->
+            if (exp < now) lookup(h)          // 만료돼도 기존 값으로 즉시 연결, 갱신은 뒤에서
+            return ips
         }
+        return try { lookup(h).get(3, TimeUnit.SECONDS) } catch (_: Exception) { InetAddress.getAllByName(h).toList() }
+    }
+
+    /** 같은 호스트 동시 조회는 한 번만(in-flight 공유). */
+    private fun lookup(h: String): Future<List<InetAddress>> = inflight.computeIfAbsent(h) {
+        pool.submit(Callable {
+            try { doh(h).also { dnsCache[h] = it to now + 600_000 } } finally { inflight.remove(h) }
+        })
+    }
+
+    /** Cloudflare·Google DoH를 동시에 물어 먼저 온 답을 쓴다. 둘 다 실패하면 시스템 DNS. */
+    private fun doh(h: String): List<InetAddress> {
+        val cs = ExecutorCompletionService<List<InetAddress>>(pool)
+        listOf("https://1.1.1.1/dns-query?name=$h&type=A", "https://8.8.8.8/resolve?name=$h&type=A").forEach { ep ->
+            cs.submit(Callable {
+                val conn = URL(ep).openConnection() as HttpsURLConnection
+                conn.connectTimeout = 2000; conn.readTimeout = 2000
+                conn.setRequestProperty("Accept", "application/dns-json")
+                val ans = JSONObject(conn.inputStream.bufferedReader().readText()).optJSONArray("Answer")
+                    ?: throw java.io.IOException("no answer")
+                (0 until ans.length()).map { ans.getJSONObject(it) }.filter { it.optInt("type") == 1 }
+                    .map { InetAddress.getByName(it.getString("data")) }.ifEmpty { throw java.io.IOException("no A") }
+            })
+        }
+        repeat(2) { runCatching { cs.poll(2500, TimeUnit.MILLISECONDS)?.get() }.getOrNull()?.let { return it } }
         return InetAddress.getAllByName(h).toList()
     }
 }
