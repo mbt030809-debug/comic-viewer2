@@ -211,7 +211,6 @@ class MainActivity : Activity() {
         autoBtn.setOnClickListener { reader.applyAuto(!reader.auto) }
         nextBtn.setOnClickListener { reader.goNext() }
         findViewById<View>(R.id.downBtn).setOnClickListener { reader.pageScroll(1) }
-        findViewById<View>(R.id.videoBtn).setOnClickListener { video.requestFullscreen() }
         findViewById<View>(R.id.topBtn).setOnClickListener { reader.pageAnim?.cancel(); reader.applyAuto(false); web.scrollTo(0, 0) }
         findViewById<View>(R.id.addTabBtn).setOnClickListener { tabs.add() }
     }

@@ -107,6 +107,11 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
     /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
     const val FRAMES_PAUSE = "window.postMessage({__cv:'pause'},'*')"
 
+    /** 이 점(웹 화면 픽셀)에 있는 영상을 전체화면 대상으로 고른다. 없으면 기존 규칙(고른 것/가장 큰 것) */
+    fun pickAt(x: Float, y: Float) = "(function(){var r=window.devicePixelRatio||1,v=null;" +
+        "try{var els=document.elementsFromPoint($x/r,$y/r);for(var i=0;i<els.length;i++)if(els[i].tagName=='VIDEO'){v=els[i];break}}catch(e){}" +
+        "if(v)window.__cvVideo=v})()"
+
     /** 탭을 가릴 때: 모든 프레임의 영상·소리를 멈추고 다시 재생되지 않게 잡아 둔다 */
     const val TAB_HIDE = "window.postMessage({__cv:'pause'},'*');[].forEach.call(document.querySelectorAll('audio'),function(m){try{m.pause()}catch(x){}})"
 

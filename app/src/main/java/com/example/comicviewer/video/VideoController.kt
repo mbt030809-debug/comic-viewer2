@@ -71,6 +71,7 @@ class VideoController(
             { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
+        l.onTwoTap = { exit() }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
         onBars(true)
@@ -79,9 +80,13 @@ class VideoController(
         startNative(l)
     }
 
-    /** 페이지에서 고른(또는 가장 큰) 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달) */
-    fun requestFullscreen() {
-        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";window.__cvWantFs=1;") {
+    /** 웹 화면에 두 손가락 동시 톡 → 그 자리 영상을 전체화면(앱 플레이어)으로 */
+    val twoTap by lazy { TwoFingerTap(act) { x, y -> if (!isShowing) requestFullscreen(x, y) } }
+
+    /** 페이지에서 고른(또는 가장 큰) 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달). x,y가 있으면 그 자리 영상 */
+    fun requestFullscreen(x: Float = -1f, y: Float = -1f) {
+        val at = if (x >= 0f) VideoScripts.pickAt(x, y) + ";" else ""
+        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";" + at + "window.__cvWantFs=1;") {
             val now = SystemClock.uptimeMillis()
             val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
             val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)

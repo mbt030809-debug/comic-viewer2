@@ -47,6 +47,10 @@ class VideoLayer(
     private var tapX = 0f; private var tapY = 0f
     private var tapMoved = false; private var tapOnUi = false
     var onTap: (() -> Unit)? = null
+    /** 두 손가락 동시 톡(전체화면 닫기) */
+    var onTwoTap: (() -> Unit)? = null
+    private val twoTap = TwoFingerTap(context) { _, _ -> onTwoTap?.invoke() }
+    private var multi = false
 
     private fun chip(onClick: (android.view.View) -> Unit) = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x88000000.toInt())
@@ -114,16 +118,18 @@ class VideoLayer(
         v.visibility == VISIBLE && x >= v.left && x <= v.right && y >= v.top && y <= v.bottom
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        twoTap.onTouch(e)
         when (e.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> multi = true
             MotionEvent.ACTION_DOWN -> {
-                tapX = e.x; tapY = e.y; tapMoved = false
+                tapX = e.x; tapY = e.y; tapMoved = false; multi = false
                 tapOnUi = isInside(row, e.x, e.y)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (abs(e.x - tapX) > slop || abs(e.y - tapY) > slop) tapMoved = true
             }
             MotionEvent.ACTION_UP -> {
-                if (!tapMoved && mode == 0 && !tapOnUi) {
+                if (!tapMoved && !multi && mode == 0 && !tapOnUi) {
                     row.visibility = if (row.visibility == VISIBLE) GONE else VISIBLE
                     onTap?.invoke()
                 }
