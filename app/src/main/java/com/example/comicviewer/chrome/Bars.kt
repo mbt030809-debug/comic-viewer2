@@ -131,7 +131,7 @@ class Bars(private val a: MainActivity) {
     /** [v]: 손을 뗄 때 플링 속도(px/s). 주면 그 속도로 접고, 접힐 때 내용은 제자리(스크롤로 보정)라 튕기지 않는다 */
     fun snapBar(hide: Boolean, h: Float, v: Float = 0f) {
         if (hide && a.buttons.editMode) return
-        if (!hide && a.adBlockMode) return
+        if (!hide && a.browser.adBlockMode) return
         full = hide
         if (hide) a.urlBar.input.clearFocus()
         val target = if (hide) 0f else h
@@ -174,7 +174,7 @@ class Bars(private val a: MainActivity) {
 
     fun setFull(v: Boolean) {
         if (v && a.buttons.editMode) return
-        if (!v && a.adBlockMode) return
+        if (!v && a.browser.adBlockMode) return
         if (full == v && abs(barOffset - (if (v) 0f else menuHeightPx(false).toFloat())) < 1f) return
         fullLockUntil = System.currentTimeMillis() + 300
         val h = menuHeightPx(applyPadding = !v).coerceAtLeast(1).toFloat()
@@ -221,7 +221,7 @@ class Bars(private val a: MainActivity) {
                     }
                     if (draggingBar && e.pointerCount == 1) {
                         val canHide = !a.buttons.editMode
-                        val canShow = !a.adBlockMode
+                        val canShow = !a.browser.adBlockMode
                         val minO = if (canHide) 0f else barH
                         val maxO = if (canShow) barH else 0f
                         val next = (barOffset + dy).coerceIn(minO, maxO)

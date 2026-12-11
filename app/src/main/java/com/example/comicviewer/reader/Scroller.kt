@@ -81,6 +81,7 @@ class Scroller(private val a: MainActivity) {
     var atBottomShown = false
 
     fun atBottom() = a.web.contentHeight > 0 && a.web.scrollY > 0 &&
+        a.web.scrollY + a.web.height - (if (a.bars.full) 0 else a.bars.navInset) >= a.web.contentHeight * a.density - 80
 
     // ---- 스크롤바 ----
     @SuppressLint("ClickableViewAccessibility")
