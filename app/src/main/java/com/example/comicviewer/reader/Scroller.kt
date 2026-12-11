@@ -60,7 +60,7 @@ class Scroller(private val a: MainActivity) {
     }
 
     fun startHold() {
-        holding = true; applyAuto(false); pageAnim?.cancel(); a.bars.setFull(true)
+        holding = true; applyAuto(false); pageAnim?.cancel(); a.bars.showFull(true)
         holdFrame.last = 0L; holdFrame.acc = 0f; holdFrame.t0 = 0L
         applyCalm()
         Choreographer.getInstance().postFrameCallback(holdFrame)
@@ -210,7 +210,7 @@ class Scroller(private val a: MainActivity) {
     fun pageScroll(dir: Int, onDecided: ((Float, Int) -> Unit)? = null) {
         val finalFull = if (a.buttons.editMode) a.bars.full else dir > 0
         val finalH = a.bars.visibleH(finalFull)
-        a.bars.setFull(dir > 0)
+        a.bars.showFull(dir > 0)
         if (dir > 0 && a.prefs.autoNext && atBottom()) { goNext(); return }
         val dist = (finalH * (if (a.prefs.two) a.prefs.pageRatio2 else a.prefs.pageRatio) / 100f).toInt() * dir
         if (!a.prefs.snapImg) { animateScroll(dist); onDecided?.invoke(1f, a.prefs.smoothMs); return }

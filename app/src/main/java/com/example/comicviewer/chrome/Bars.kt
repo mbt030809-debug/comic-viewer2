@@ -172,7 +172,7 @@ class Bars(private val a: MainActivity) {
         }
     }
 
-    fun setFull(v: Boolean) {
+    fun showFull(v: Boolean) {
         if (v && a.buttons.editMode) return
         if (!v && a.browser.adBlockMode) return
         if (full == v && abs(barOffset - (if (v) 0f else menuHeightPx(false).toFloat())) < 1f) return

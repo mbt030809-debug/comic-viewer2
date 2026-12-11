@@ -94,7 +94,7 @@ class Browser(private val a: MainActivity) {
             fun videoPicked(on: Boolean) { a.runOnUiThread { a.buttons.videoPicked = on; a.buttons.applyEditVisual() } }
             @JavascriptInterface
             fun toggleMenu() {
-                a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.setFull(!a.bars.full) }
+                a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
             }
             @JavascriptInterface
             fun videoResult(ok: Boolean) {
@@ -104,7 +104,7 @@ class Browser(private val a: MainActivity) {
             fun setAdMode(on: Boolean) {
                 a.runOnUiThread {
                     adBlockMode = on
-                    if (on) a.bars.setFull(true) else a.bars.setFull(false)
+                    if (on) a.bars.showFull(true) else a.bars.showFull(false)
                 }
             }
         }, "__cvBridge")

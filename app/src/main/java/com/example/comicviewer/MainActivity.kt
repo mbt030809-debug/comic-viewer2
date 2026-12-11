@@ -341,7 +341,7 @@ class MainActivity : Activity() {
                 onOpenAdBlocker = {
                     appHandler.postDelayed({
                         web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
-                        bars.setFull(true)
+                        bars.showFull(true)
                         web.evaluateJavascript("window.__cvEx&&window.__cvEx(true)", null)
                     }, 400)
                 },
