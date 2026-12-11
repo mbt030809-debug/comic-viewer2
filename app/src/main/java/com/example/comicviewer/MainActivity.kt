@@ -100,8 +100,8 @@ class MainActivity : Activity() {
     internal lateinit var store: ViewerStore
     internal lateinit var adStore: AdBlockStore
     internal lateinit var tabStore: TabStore
-    internal lateinit var updater: UpdateManager
-    internal lateinit var regionEditor: RegionEditor
+    private lateinit var updater: UpdateManager
+    private lateinit var regionEditor: RegionEditor
     internal val analyzer = BandAnalyzer()
     internal val buttons = FloatButtons(this)
     internal val bars = Bars(this)
@@ -113,7 +113,7 @@ class MainActivity : Activity() {
 
     internal lateinit var web: WebView
     internal lateinit var autoBtn: Button
-    internal lateinit var twoBtn: View
+    private lateinit var twoBtn: View
     internal lateinit var nextBtn: View
     internal lateinit var track: View
     internal lateinit var thumb: View
@@ -122,10 +122,10 @@ class MainActivity : Activity() {
     internal val appHandler = Handler(Looper.getMainLooper())  // 앱 전역 타이머 (onDestroy에서 일괄 취소)
 
     internal val density get() = resources.displayMetrics.density
-    internal var rootW = 0
+    private var rootW = 0
     internal val expanded get() = (if (rootW > 0) rootW / density else resources.configuration.screenWidthDp.toFloat()) >= 600f
 
-    internal var activeDialog: Dialog? = null
+    private var activeDialog: Dialog? = null
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(b: Bundle?) {
@@ -199,7 +199,7 @@ class MainActivity : Activity() {
         urlBar.go(initialTab.url)
     }
 
-    internal fun setupToolbarButtons() {
+    private fun setupToolbarButtons() {
         findViewById<View>(R.id.backBtn).setOnClickListener { if (web.canGoBack()) web.goBack() }
         twoBtn.setOnClickListener { browser.applyTwo(!prefs.two) }
         findViewById<View>(R.id.bookmarkBtn).setOnClickListener { openBookmarks() }
@@ -214,7 +214,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.addTabBtn).setOnClickListener { tabs.add() }
     }
 
-    internal fun onWidthChanged() {
+    private fun onWidthChanged() {
         if (video.isShowing) return
         regionEditor.close()
         applyScale()
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         else -> super.onKeyDown(k, e)
     }
 
-    internal fun applyKeepOn() {
+    private fun applyKeepOn() {
         if (prefs.keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -308,19 +308,19 @@ class MainActivity : Activity() {
 
     // ---- 시트 열기 ----
     internal fun sheetWidth() = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
-    internal fun rootHeight() = findViewById<View>(R.id.root).height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+    private fun rootHeight() = findViewById<View>(R.id.root).height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
 
-    internal fun openHistory() {
+    private fun openHistory() {
         activeDialog?.dismiss()
         activeDialog = Sheets.showHistory(this, store, appHandler, sheetWidth(), rootHeight()) { urlBar.go(it) }
     }
 
-    internal fun openBookmarks() {
+    private fun openBookmarks() {
         activeDialog?.dismiss()
         activeDialog = Sheets.showBookmarks(this, store, appHandler, sheetWidth(), rootHeight(), { web.url }, { web.title }) { urlBar.go(it) }
     }
 
-    internal fun openSettings() {
+    private fun openSettings() {
         activeDialog?.dismiss()
         activeDialog = Sheets.showSettings(
             this, prefs, sheetWidth(), rootHeight(),
