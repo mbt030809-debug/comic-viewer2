@@ -51,9 +51,9 @@ class VideoLayer(
     private var tapX = 0f; private var tapY = 0f
     private var tapMoved = false; private var tapOnUi = false
     var onTap: (() -> Unit)? = null
-    /** 두 손가락 동시 톡(전체화면 닫기) */
-    var onTwoTap: (() -> Unit)? = null
-    private val twoTap = TwoFingerTap(context) { _, _ -> onTwoTap?.invoke() }
+    /** 두 손가락 오므리기(전체화면 닫기) */
+    var onPinchIn: (() -> Unit)? = null
+    private val pinch = Pinch(context) { out, _, _ -> if (!out) onPinchIn?.invoke() }
     private var multi = false
 
     private fun chip(onClick: (android.view.View) -> Unit): TextView = TextView(context).apply {
@@ -205,7 +205,7 @@ class VideoLayer(
         v.visibility == VISIBLE && x >= v.left && x <= v.right && y >= v.top && y <= v.bottom
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        twoTap.onTouch(e)
+        pinch.onTouch(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> multi = true
             MotionEvent.ACTION_DOWN -> {

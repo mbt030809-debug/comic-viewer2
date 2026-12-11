@@ -45,7 +45,7 @@ class FloatButtons(private val a: MainActivity) {
     }
 
     fun applyEditVisual() {
-        a.findViewById<View>(R.id.videoBtn).visibility = View.GONE // 영상 전체화면은 두 손가락 동시 톡으로
+        a.findViewById<View>(R.id.videoBtn).visibility = View.GONE // 영상 전체화면은 두 손가락 벌리기로
         btns().forEach { it.setBackgroundResource(if (editMode) R.drawable.bg_edit else 0) }
         a.findViewById<View>(R.id.editBtn).isSelected = editMode
     }

@@ -198,7 +198,7 @@ class Bars(private val a: MainActivity) {
         var draggingBar = false; var barMoved = false; var barH = 0f
         var vt: VelocityTracker? = null
         w.setOnTouchListener { _, e ->
-            a.video.twoTap.onTouch(e)
+            a.video.pinch.onTouch(e)
             // rawY 기준으로 속도 추적(툴바 이동 중에도 진짜 손가락 플링 속도 보존)
             val rawEv = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
             when (e.actionMasked) {
