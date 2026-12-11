@@ -1,0 +1,189 @@
+package com.example.comicviewer.video
+
+/**
+ * [영상 계층 4: 웹 영상 제어] 웹 페이지의 영상에 넣는 JavaScript 모음.
+ * 대상 영상 고르기(FS_V), 한 번에 하나만 재생, 앱 플레이어로 넘길 때 멈춤·잡아 두기·이어 재생, 주소 수집기(MEDIA_HOOK).
+ */
+object VideoScripts {
+    /** 사용자가 탭한 <video>를 기억하고 앱에 알린다. __cvWantFs=1이면 클릭 제스처 안에서 바로 전체화면 요청 */
+    const val VIDEO_PICK = """(function(){
+if(window.__cvPick)return;window.__cvPick=1;
+function openFs(){
+ var vs=[].slice.call(document.querySelectorAll('video'));
+ vs.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight});
+ var v=(window.__cvVideo&&document.contains(window.__cvVideo))?window.__cvVideo:vs[0];
+ if(!v){__cvBridge.videoResult(false);return;}
+ try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(x){}
+ try{
+  var f=v.requestFullscreen||v.webkitRequestFullscreen;
+  if(f){var p=f.call(v);if(p&&p.catch)p.catch(function(){__cvBridge.videoResult(false)});}
+  else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}
+  else __cvBridge.videoResult(false);
+ }catch(x){__cvBridge.videoResult(false)}
+}
+document.addEventListener('click',function(e){
+ if(window.__cvWantFs){
+  window.__cvWantFs=0;e.stopImmediatePropagation();e.preventDefault();openFs();return;
+ }
+ var v=null;
+ try{var els=document.elementsFromPoint(e.clientX,e.clientY);
+  for(var i=0;i<els.length;i++){if(els[i].tagName=='VIDEO'){v=els[i];break}}}catch(x){}
+ if(!v&&e.target&&e.target.tagName=='VIDEO')v=e.target;
+ if(v){window.__cvVideo=v;__cvBridge.videoPicked(true)}
+ else{window.__cvVideo=null;__cvBridge.videoPicked(false)}
+},true);
+var IS_INT='a,button,input,textarea,select,label,summary,video,audio,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[onclick],[contenteditable],.cv-keep';
+document.addEventListener('click',function(e){
+ if(e.defaultPrevented||!e.target||!e.target.closest)return;
+ if(e.target.closest(IS_INT))return;
+ var el=e.target;
+ for(var i=0;i<4&&el&&el!==document.body;i++,el=el.parentElement){
+  if(el.onclick||getComputedStyle(el).cursor==='pointer')return;
+ }
+ if(window.__cvBridge&&__cvBridge.toggleMenu)__cvBridge.toggleMenu();
+},false);
+})()"""
+
+    /**
+     * 탭 없이 소리 켜고 시작하는 영상(광고 등)은 음소거. 최근 3초 안에 탭했거나 앱이 재생시킨 경우(__cvTap)는 그대로.
+     * 미디어 이벤트는 버블링되지 않아 document 캡처 단계에서 받는다.
+     */
+    const val AUTOPLAY_MUTE = """(function(){
+if(window.__cvMute)return;window.__cvMute=1;
+function tap(){window.__cvTap=Date.now()}
+['click','keydown'].forEach(function(t){window.addEventListener(t,tap,true)}); // 스크롤 터치는 제외
+function chk(v){if(v&&v.tagName=='VIDEO'&&!v.muted&&!(Date.now()-(window.__cvTap||0)<3000))v.muted=true}
+document.addEventListener('play',function(e){chk(e.target)},true);
+[].forEach.call(document.querySelectorAll('video'),function(v){if(!v.paused)chk(v)});
+})()"""
+
+    /**
+     * 모든 프레임에 페이지 스크립트보다 먼저 넣는 영상 주소 수집기(앱 플레이어용).
+     * - XHR/fetch 응답 내용이 HLS(#EXTM3U)·DASH(<MPD)면 주소를 알림(확장자 없는·위장 주소, iframe 플레이어 포함)
+     * - 직접 주소(mp4 등)로 재생되는 영상, DRM 사용 여부, 재생 위치를 알림
+     * - 앱 플레이어로 넘길 때 모든 프레임의 영상 일시정지·잡아 두기/이어 재생(postMessage로 하위 프레임에 전달)
+     * - 한 번에 영상 하나: 사용자가 탭해 재생한 영상이 있으면 다른 프레임 것까지 모두 멈춤
+     */
+    const val MEDIA_HOOK = """(function(){
+if(window.__cvHook)return;window.__cvHook=1;
+var seen={};
+function B(){return window.__cvBridge}
+function rep(u,k){try{if(k!='drm'){if(!u||!/^https?:/i.test(u))return;u=new URL(u,location.href).href}
+ if(seen[k+u])return;seen[k+u]=1;var b=B();if(b&&b.mediaFound)b.mediaFound(u,k,location.href)}catch(e){}}
+function sniff(t){if(typeof t!='string')return '';var s=t.slice(0,1024).replace(/^\uFEFF/,'').replace(/^\s+/,'');
+ if(s.indexOf('#EXTM3U')==0)return 'hls';if(/<MPD[\s>]/.test(t.slice(0,4096)))return 'dash';return ''}
+try{var XO=XMLHttpRequest.prototype.open,XS=XMLHttpRequest.prototype.send;
+ XMLHttpRequest.prototype.open=function(m,u){this.__cvu=u;return XO.apply(this,arguments)};
+ XMLHttpRequest.prototype.send=function(){var x=this;x.addEventListener('load',function(){try{
+  if(x.responseType===''||x.responseType==='text'){var k=sniff(x.responseText);if(k)rep(x.responseURL||String(x.__cvu),k)}}catch(e){}});
+  return XS.apply(this,arguments)}}catch(e){}
+try{var F=window.fetch;if(F)window.fetch=function(){var p=F.apply(this,arguments);
+ p.then(function(r){try{var ct=(r.headers.get('content-type')||'').toLowerCase(),cl=+(r.headers.get('content-length')||0);
+  if(/mpegurl|dash|text|json|xml/.test(ct)||((!ct||/octet/.test(ct))&&cl>0&&cl<1048576))
+   r.clone().text().then(function(t){var k=sniff(t);if(k)rep(r.url,k)}).catch(function(){})}catch(e){}}).catch(function(){});
+ return p}}catch(e){}
+try{var M=navigator.requestMediaKeySystemAccess;if(M)navigator.requestMediaKeySystemAccess=function(){rep('','drm');return M.apply(this,arguments)}}catch(e){}
+document.addEventListener('loadedmetadata',function(e){var v=e.target;if(v&&v.tagName=='VIDEO'&&/^https?:/i.test(v.currentSrc||''))rep(v.currentSrc,'file')},true);
+var lt=0;document.addEventListener('timeupdate',function(e){var v=e.target,n=Date.now();
+ if(v&&v.tagName=='VIDEO'&&!v.paused&&n-lt>1000){lt=n;var b=B();if(b&&b.videoTime)b.videoTime(v.currentTime)}},true);
+['click','keydown','touchend'].forEach(function(t){window.addEventListener(t,function(){window.__cvTap=Date.now()},true)});
+function all(f){[].forEach.call(document.querySelectorAll('video'),f)}
+function bc(d){for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage(d,'*')}catch(x){}}
+document.addEventListener('play',function(e){var v=e.target;if(!v||v.tagName!='VIDEO')return;
+ if(window.__cvHold){v.__cvPaused=1;try{v.pause()}catch(x){}return}
+ if(Date.now()-(window.__cvTap||0)<3000){if(!v.__cvId)v.__cvId=Math.random().toString(36).slice(2);
+  try{window.top.postMessage({__cv:'solo',id:v.__cvId},'*')}catch(x){}}},true);
+window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return;
+ if(d.__cv=='pause'){window.__cvHold=1;all(function(v){if(!v.paused){v.__cvPaused=1;v.pause()}})}
+ else if(d.__cv=='resume'){window.__cvHold=0;all(function(v){if(v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();try{v.currentTime=d.t}catch(x){}
+   if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}})}
+ else if(d.__cv=='solo'){all(function(v){if(v.__cvId!==d.id&&!v.paused){try{v.pause()}catch(x){}}})}
+ else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
+  if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
+ bc(d)});
+})()"""
+
+    /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
+    const val FRAMES_PAUSE = "window.postMessage({__cv:'pause'},'*')"
+
+    /** [FRAMES_PAUSE]로 멈춘 영상만 위치 맞춰 이어 재생 */
+    fun framesResume(t: Double, play: Boolean) = "window.postMessage({__cv:'resume',t:$t,play:$play},'*')"
+
+    /** 본문 영상(화면 너비 절반 이상)을 탭 전에 미리 버퍼링. 페이지 로드가 끝난 뒤 실행해 첫 화면 이미지와 다투지 않게 한다 */
+    const val VIDEO_PRELOAD = """(function(){
+if(window.__cvPre)return;window.__cvPre=1;
+function run(){[].forEach.call(document.querySelectorAll('video'),function(v){
+ if(v.preload!='auto'&&v.clientWidth>=window.innerWidth*0.5)v.preload='auto'})}
+run();setTimeout(run,2000);setTimeout(run,5000);
+})()"""
+
+    /**
+     * [웹 영상 제어] 전체화면 대상 영상 v를 고르는 유일한 기준. 모든 영상 스크립트가 이것만 쓴다.
+     * 순서: 전체화면 요소가 영상 자체 → 사용자가 탭한 영상(그 안에 있으면) → 화면에 가장 많이 보이는 영상(재생 중 우대).
+     * 쇼츠처럼 옆 영상이 같이 들어 있는 목록에서 첫 영상(이전 영상)을 잡던 문제를 막는다.
+     * 전체화면 요소가 iframe이면 v=null(그 안 영상은 MEDIA_HOOK이 메시지로 처리), 다른 페이지 영상을 잘못 잡지 않는다.
+     */
+    private const val FS_V = """var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:r.tagName=='IFRAME'?null:(window.__cvVideo&&r.contains(window.__cvVideo))?window.__cvVideo:(function(){
+ var W=innerWidth,H=innerHeight,best=null,bs=0;
+ [].forEach.call(r.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
+  var s=Math.max(0,Math.min(b.right,W)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,H)-Math.max(b.top,0))*(x.paused?1:2);
+  if(s>bs){bs=s;best=x}});return best})();"""
+
+    /**
+     * 전체화면 안에서 대상 영상만 남김: 다른 영상은 멈추고, 그 영상이 든 칸(옆 슬라이드)을 통째로 가린다.
+     * 전체화면이 끝나면 가린 것을 되돌린다.
+     */
+    private const val FS_SOLO = """if(r!==document&&v){[].forEach.call(r.querySelectorAll('video'),function(x){if(x===v||x.contains(v))return;
+ if(!x.paused){try{x.pause()}catch(e){}}
+ var a=x;while(a.parentElement&&a.parentElement!==r&&!a.parentElement.contains(v))a=a.parentElement;
+ if(a.contains(v))return;if(!a.__cvHid){a.__cvHid=1;a.__cvVis=a.style.visibility;a.style.visibility='hidden'}});
+ if(!window.__cvSoloL){window.__cvSoloL=1;var f=function(){if(document.fullscreenElement||document.webkitFullscreenElement)return;
+  [].forEach.call(document.querySelectorAll('*'),function(x){if(x.__cvHid){x.__cvHid=0;x.style.visibility=x.__cvVis||''}})};
+  document.addEventListener('fullscreenchange',f);document.addEventListener('webkitfullscreenchange',f)}}"""
+
+    /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
+    const val VIDEO_PLAY = """(function(){
+window.__cvTap=Date.now();
+$FS_V
+$FS_SOLO
+if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
+})()"""
+
+    /** 전체화면 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */
+    fun videoFit(mode: Int) = """(function(){
+$FS_V
+$FS_SOLO
+if(!v||!v.videoWidth)return;
+var W=window.innerWidth,H=window.innerHeight,a=W/v.videoWidth,b=H/v.videoHeight,c=Math.min(a,b);
+var t=$mode==0?a:($mode==1?b:c);
+v.style.objectFit='contain';v.style.transformOrigin='center center';
+v.style.transform=t==c?'':'scale('+(t/c)+')';
+})()"""
+
+    /** 전체화면 영상의 주소·재생 위치(앱 플레이어로 넘길 때) */
+    const val VIDEO_INFO = """(function(){
+$FS_V
+return v?JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0}):'';
+})()"""
+
+    const val VIDEO_PAUSE = """(function(){
+$FS_V
+if(v)v.pause();
+})()"""
+
+    /** 앱 플레이어에서 돌아올 때 웹 영상 위치 맞추고 필요하면 이어서 재생 */
+    fun videoResume(t: Double, play: Boolean) = """(function(){
+$FS_V
+if(!v)return;v.currentTime=$t;window.__cvTap=Date.now();
+if($play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
+})()"""
+
+    fun videoSeek(sec: Int) = """(function(){
+$FS_V
+if(!v){if(r.tagName=='IFRAME')window.postMessage({__cv:'seek',d:$sec},'*');return}
+var t=v.currentTime+($sec);
+if(v.duration&&isFinite(v.duration))t=Math.min(t,v.duration);
+v.currentTime=Math.max(0,t);
+})()"""
+}

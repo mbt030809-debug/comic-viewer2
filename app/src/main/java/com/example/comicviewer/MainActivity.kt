@@ -44,8 +44,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.CookieManager
-import com.example.comicviewer.domain.StreamCatcher
-import com.example.comicviewer.ui.VideoController
+import com.example.comicviewer.video.StreamCatcher
+import com.example.comicviewer.video.VideoController
+import com.example.comicviewer.video.VideoScripts
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import android.webkit.JavascriptInterface
@@ -262,7 +263,7 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(web, WebScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
+            WebViewCompat.addDocumentStartJavaScript(web, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
         web.addJavascriptInterface(object {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
@@ -299,7 +300,7 @@ class MainActivity : Activity() {
                 if (p >= 20 && !earlyAdInjected) {
                     earlyAdInjected = true
                     v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
-                    v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
+                    v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 }
             }
             override fun onShowCustomView(view: View, cb: CustomViewCallback) = video.show(view, cb)
@@ -321,9 +322,9 @@ class MainActivity : Activity() {
             override fun onPageCommitVisible(v: WebView, u: String) {
                 earlyAdInjected = true
                 v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
-                v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
+                v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
-                v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
+                v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
                 if (!prefs.two) injectAdRules()
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
@@ -357,10 +358,10 @@ class MainActivity : Activity() {
                 syncUrl(u)
                 if (tabStore.updateActive(url = u, title = v.title)) renderTabs()
                 injectScript()
-                v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
+                v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
-                v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
-                v.evaluateJavascript(WebScripts.VIDEO_PRELOAD, null)
+                v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
+                v.evaluateJavascript(VideoScripts.VIDEO_PRELOAD, null)
                 pageHandler.postDelayed({ checkTitle() }, 300)
                 if (resumeAuto) {
                     resumeAuto = false

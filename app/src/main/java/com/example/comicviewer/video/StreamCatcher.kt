@@ -1,9 +1,9 @@
-package com.example.comicviewer.domain
+package com.example.comicviewer.video
 
 /**
  * [영상 계층 1: 주소 수집] 지금 페이지에서 재생되는 영상의 주소·종류·요청 헤더를 기억한다(앱 플레이어용).
  * - 웹뷰 요청([onRequest]): 모든 요청의 헤더(Referer·Origin·토큰)를 기억, .m3u8/.mpd 주소 기록
- * - 페이지 수집기([onFound], WebScripts.MEDIA_HOOK): 내용으로 판별한 HLS/DASH 목록, 실제 재생 주소(mp4 등), DRM 사용
+ * - 페이지 수집기([onFound], VideoScripts.MEDIA_HOOK): 내용으로 판별한 HLS/DASH 목록, 실제 재생 주소(mp4 등), DRM 사용
  * 화면·플레이어는 모른다. 페이지가 바뀌면 [reset].
  */
 class StreamCatcher {

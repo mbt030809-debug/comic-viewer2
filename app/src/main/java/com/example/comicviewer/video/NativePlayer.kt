@@ -1,4 +1,4 @@
-package com.example.comicviewer.ui
+package com.example.comicviewer.video
 
 import android.content.Context
 import android.view.Gravity

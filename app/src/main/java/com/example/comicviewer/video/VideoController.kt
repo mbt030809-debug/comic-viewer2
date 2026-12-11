@@ -1,4 +1,4 @@
-package com.example.comicviewer.ui
+package com.example.comicviewer.video
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -13,8 +13,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.Toast
 import com.example.comicviewer.data.AppPrefs
-import com.example.comicviewer.domain.StreamCatcher
-import com.example.comicviewer.domain.WebScripts
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -22,7 +20,7 @@ import org.json.JSONTokener
  * [영상 계층 2: 영상 관리] 전체화면 영상의 유일한 주인.
  * - 화면 층([VideoLayer])은 한 번에 하나만 만들고, 앱 플레이어([NativePlayer])도 한 번에 하나만 둔다
  * - 앱 플레이어가 재생하는 동안 웹의 모든 영상(iframe 포함)은 멈추고 다시 재생되지 못하게 잡아 둔다
- * - 주소는 [StreamCatcher](계층 1)에서, 웹 영상 조작은 [WebScripts](계층 4)로만 한다
+ * - 주소는 [StreamCatcher](계층 1)에서, 웹 영상 조작은 [VideoScripts](계층 4)로만 한다
  * MainActivity는 웹뷰 이벤트를 넘기고 시스템 바만 [onBars]로 맡는다.
  */
 class VideoController(
@@ -67,20 +65,20 @@ class VideoController(
         (view.parent as? ViewGroup)?.removeView(view)
         val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
             { sec -> seek(sec) },
-            { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(WebScripts.videoFit(m), null) },
+            { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
         onBars(true)
-        for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
-        h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(WebScripts.VIDEO_PLAY, null) }, 250)
+        for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
+        h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.VIDEO_PLAY, null) }, 250)
         startNative(l)
     }
 
     /** 페이지에서 고른(또는 가장 큰) 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달) */
     fun requestFullscreen() {
-        web.evaluateJavascript(WebScripts.VIDEO_PICK + ";window.__cvWantFs=1;") {
+        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";window.__cvWantFs=1;") {
             val now = SystemClock.uptimeMillis()
             val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
             val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)
@@ -91,7 +89,7 @@ class VideoController(
 
     fun seek(sec: Int) {
         native?.let { it.seekBy(sec); return }
-        web.evaluateJavascript(WebScripts.videoSeek(sec), null)
+        web.evaluateJavascript(VideoScripts.videoSeek(sec), null)
     }
 
     fun pause() { native?.player?.pause() }
@@ -125,7 +123,7 @@ class VideoController(
 
     /** 앱 플레이어로 이어 재생. 후보 주소(영상의 실제 주소, 수집된 목록)를 차례로 시도하고 모두 실패하면 웹 플레이어 */
     private fun startNative(l: VideoLayer) {
-        web.evaluateJavascript(WebScripts.VIDEO_INFO) { r ->
+        web.evaluateJavascript(VideoScripts.VIDEO_INFO) { r ->
             if (layer !== l || native != null) return@evaluateJavascript
             val o = runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull()
             val src = o?.optString("s").orEmpty()
@@ -165,8 +163,8 @@ class VideoController(
         l.removeQuality()
         l.addQuality(prefs.videoMaxH) { hh -> prefs.videoMaxH = hh; native?.setMaxHeight(hh) }
         // 웹 영상은 모든 프레임에서 멈추고, 앱 플레이어를 닫을 때까지 다시 재생되지 못하게 잡아 둔다
-        web.evaluateJavascript(WebScripts.FRAMES_PAUSE, null)
-        web.evaluateJavascript(WebScripts.VIDEO_PAUSE, null)
+        web.evaluateJavascript(VideoScripts.FRAMES_PAUSE, null)
+        web.evaluateJavascript(VideoScripts.VIDEO_PAUSE, null)
     }
 
     /** 앱 플레이어만 걷어냄(웹 영상은 잡아 둔 채) */
@@ -182,8 +180,8 @@ class VideoController(
         val pos = p.positionSec; val playing = p.playing
         dropNative()
         if (resumeWeb) {
-            web.evaluateJavascript(WebScripts.framesResume(pos, playing), null)
-            web.evaluateJavascript(WebScripts.videoResume(pos, playing), null)
+            web.evaluateJavascript(VideoScripts.framesResume(pos, playing), null)
+            web.evaluateJavascript(VideoScripts.videoResume(pos, playing), null)
         }
     }
 }
