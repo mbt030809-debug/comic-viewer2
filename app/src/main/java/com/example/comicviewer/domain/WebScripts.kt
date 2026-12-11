@@ -89,7 +89,8 @@ document.addEventListener('play',function(e){chk(e.target)},true);
      * 모든 프레임에 페이지 스크립트보다 먼저 넣는 영상 주소 수집기(앱 플레이어용).
      * - XHR/fetch 응답 내용이 HLS(#EXTM3U)·DASH(<MPD)면 주소를 알림(확장자 없는·위장 주소, iframe 플레이어 포함)
      * - 직접 주소(mp4 등)로 재생되는 영상, DRM 사용 여부, 재생 위치를 알림
-     * - 앱 플레이어로 넘길 때 모든 프레임의 영상 일시정지/이어 재생(postMessage로 하위 프레임에 전달)
+     * - 앱 플레이어로 넘길 때 모든 프레임의 영상 일시정지·잡아 두기/이어 재생(postMessage로 하위 프레임에 전달)
+     * - 한 번에 영상 하나: 사용자가 탭해 재생한 영상이 있으면 다른 프레임 것까지 모두 멈춤
      */
     const val MEDIA_HOOK = """(function(){
 if(window.__cvHook)return;window.__cvHook=1;
@@ -113,12 +114,21 @@ try{var M=navigator.requestMediaKeySystemAccess;if(M)navigator.requestMediaKeySy
 document.addEventListener('loadedmetadata',function(e){var v=e.target;if(v&&v.tagName=='VIDEO'&&/^https?:/i.test(v.currentSrc||''))rep(v.currentSrc,'file')},true);
 var lt=0;document.addEventListener('timeupdate',function(e){var v=e.target,n=Date.now();
  if(v&&v.tagName=='VIDEO'&&!v.paused&&n-lt>1000){lt=n;var b=B();if(b&&b.videoTime)b.videoTime(v.currentTime)}},true);
+['click','keydown','touchend'].forEach(function(t){window.addEventListener(t,function(){window.__cvTap=Date.now()},true)});
+function all(f){[].forEach.call(document.querySelectorAll('video'),f)}
+function bc(d){for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage(d,'*')}catch(x){}}
+document.addEventListener('play',function(e){var v=e.target;if(!v||v.tagName!='VIDEO')return;
+ if(window.__cvHold){v.__cvPaused=1;try{v.pause()}catch(x){}return}
+ if(Date.now()-(window.__cvTap||0)<3000){if(!v.__cvId)v.__cvId=Math.random().toString(36).slice(2);
+  try{window.top.postMessage({__cv:'solo',id:v.__cvId},'*')}catch(x){}}},true);
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return;
- [].forEach.call(document.querySelectorAll('video'),function(v){
-  if(d.__cv=='pause'){if(!v.paused){v.__cvPaused=1;v.pause()}}
-  else if(d.__cv=='resume'&&v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();try{v.currentTime=d.t}catch(x){}
-   if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}});
- for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage(d,'*')}catch(x){}});
+ if(d.__cv=='pause'){window.__cvHold=1;all(function(v){if(!v.paused){v.__cvPaused=1;v.pause()}})}
+ else if(d.__cv=='resume'){window.__cvHold=0;all(function(v){if(v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();try{v.currentTime=d.t}catch(x){}
+   if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}})}
+ else if(d.__cv=='solo'){all(function(v){if(v.__cvId!==d.id&&!v.paused){try{v.pause()}catch(x){}}})}
+ else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
+  if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
+ bc(d)});
 })()"""
 
     /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
@@ -135,18 +145,43 @@ function run(){[].forEach.call(document.querySelectorAll('video'),function(v){
 run();setTimeout(run,2000);setTimeout(run,5000);
 })()"""
 
+    /**
+     * [웹 영상 제어] 전체화면 대상 영상 v를 고르는 유일한 기준. 모든 영상 스크립트가 이것만 쓴다.
+     * 순서: 전체화면 요소가 영상 자체 → 사용자가 탭한 영상(그 안에 있으면) → 화면에 가장 많이 보이는 영상(재생 중 우대).
+     * 쇼츠처럼 옆 영상이 같이 들어 있는 목록에서 첫 영상(이전 영상)을 잡던 문제를 막는다.
+     * 전체화면 요소가 iframe이면 v=null(그 안 영상은 MEDIA_HOOK이 메시지로 처리), 다른 페이지 영상을 잘못 잡지 않는다.
+     */
+    private const val FS_V = """var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:r.tagName=='IFRAME'?null:(window.__cvVideo&&r.contains(window.__cvVideo))?window.__cvVideo:(function(){
+ var W=innerWidth,H=innerHeight,best=null,bs=0;
+ [].forEach.call(r.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
+  var s=Math.max(0,Math.min(b.right,W)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,H)-Math.max(b.top,0))*(x.paused?1:2);
+  if(s>bs){bs=s;best=x}});return best})();"""
+
+    /**
+     * 전체화면 안에서 대상 영상만 남김: 다른 영상은 멈추고, 그 영상이 든 칸(옆 슬라이드)을 통째로 가린다.
+     * 전체화면이 끝나면 가린 것을 되돌린다.
+     */
+    private const val FS_SOLO = """if(r!==document&&v){[].forEach.call(r.querySelectorAll('video'),function(x){if(x===v||x.contains(v))return;
+ if(!x.paused){try{x.pause()}catch(e){}}
+ var a=x;while(a.parentElement&&a.parentElement!==r&&!a.parentElement.contains(v))a=a.parentElement;
+ if(a.contains(v))return;if(!a.__cvHid){a.__cvHid=1;a.__cvVis=a.style.visibility;a.style.visibility='hidden'}});
+ if(!window.__cvSoloL){window.__cvSoloL=1;var f=function(){if(document.fullscreenElement||document.webkitFullscreenElement)return;
+  [].forEach.call(document.querySelectorAll('*'),function(x){if(x.__cvHid){x.__cvHid=0;x.style.visibility=x.__cvVis||''}})};
+  document.addEventListener('fullscreenchange',f);document.addEventListener('webkitfullscreenchange',f)}}"""
+
     /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
     const val VIDEO_PLAY = """(function(){
 window.__cvTap=Date.now();
-var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+$FS_V
+$FS_SOLO
 if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
 
     /** 전체화면 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */
     fun videoFit(mode: Int) = """(function(){
-var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+$FS_V
+$FS_SOLO
 if(!v||!v.videoWidth)return;
 var W=window.innerWidth,H=window.innerHeight,a=W/v.videoWidth,b=H/v.videoHeight,c=Math.min(a,b);
 var t=$mode==0?a:($mode==1?b:c);
@@ -156,29 +191,25 @@ v.style.transform=t==c?'':'scale('+(t/c)+')';
 
     /** 전체화면 영상의 주소·재생 위치(앱 플레이어로 넘길 때) */
     const val VIDEO_INFO = """(function(){
-var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+$FS_V
 return v?JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0}):'';
 })()"""
 
     const val VIDEO_PAUSE = """(function(){
-var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+$FS_V
 if(v)v.pause();
 })()"""
 
     /** 앱 플레이어에서 돌아올 때 웹 영상 위치 맞추고 필요하면 이어서 재생 */
     fun videoResume(t: Double, play: Boolean) = """(function(){
-var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+$FS_V
 if(!v)return;v.currentTime=$t;window.__cvTap=Date.now();
 if($play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
 
     fun videoSeek(sec: Int) = """(function(){
-var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
-if(!v)return;
+$FS_V
+if(!v){if(r.tagName=='IFRAME')window.postMessage({__cv:'seek',d:$sec},'*');return}
 var t=v.currentTime+($sec);
 if(v.duration&&isFinite(v.duration))t=Math.min(t,v.duration);
 v.currentTime=Math.max(0,t);
