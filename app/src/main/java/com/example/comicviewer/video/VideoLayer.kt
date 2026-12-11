@@ -56,31 +56,31 @@ class VideoLayer(
     private val twoTap = TwoFingerTap(context) { _, _ -> onTwoTap?.invoke() }
     private var multi = false
 
-    private fun chip(onClick: (android.view.View) -> Unit) = TextView(context).apply {
+    private fun chip(onClick: (android.view.View) -> Unit): TextView = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x88000000.toInt())
         setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
         setOnClickListener { onClick(it) }
     }
-    private val fitChip = chip {
+    private val fitChip: TextView = chip {
         this.fit = (this.fit + 1) % 3; refreshChips(); onFit(this.fit); showControls()
     }
-    private val speedChip = chip {
+    private val speedChip: TextView = chip {
         val i = speeds.indexOf(seekSec).let { if (it < 0) 2 else it }
         seekSec = speeds[(i + 1) % speeds.size]; refreshChips(); onSeekSecChanged(seekSec); showControls()
     }
-    private val row = android.widget.LinearLayout(context).apply {
+    private val row: android.widget.LinearLayout = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
     }
 
-    private fun timeText() = TextView(context).apply {
+    private fun timeText(): TextView = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 12f; setShadowLayer(4f, 0f, 0f, Color.BLACK)
     }
-    private val posText = timeText()
-    private val durText = timeText()
+    private val posText: TextView = timeText()
+    private val durText: TextView = timeText()
     private var player: ExoPlayer? = null
     private var dragging = false
-    private val seekBar = SeekBar(context).apply {
+    private val seekBar: SeekBar = SeekBar(context).apply {
         max = 1000
         progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
         thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
@@ -96,7 +96,7 @@ class VideoLayer(
             }
         })
     }
-    private val bar = android.widget.LinearLayout(context).apply {
+    private val bar: android.widget.LinearLayout = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setBackgroundColor(0x66000000)
@@ -107,7 +107,7 @@ class VideoLayer(
         visibility = GONE
     }
 
-    private fun live() = player?.isCurrentMediaItemLive == true
+    private fun live(): Boolean = player?.isCurrentMediaItemLive == true
     private fun durMs(): Long? = player?.duration?.takeIf { it > 0 && it != androidx.media3.common.C.TIME_UNSET && !live() }
 
     private fun fmt(ms: Long): String {
@@ -138,7 +138,7 @@ class VideoLayer(
         if (p != null) { post(tick); showControls() } else bar.visibility = GONE
     }
 
-    private val hideRun = Runnable {
+    private val hideRun: Runnable = Runnable {
         if (!dragging) { row.visibility = GONE; bar.visibility = GONE }
     }
 
