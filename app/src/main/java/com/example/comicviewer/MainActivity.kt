@@ -615,7 +615,7 @@ class MainActivity : Activity() {
         val p = native ?: return
         native = null
         if (resumeWeb) web.evaluateJavascript(WebScripts.videoResume(p.positionSec, p.playing), null)
-        videoLayer?.let { it.removeView(p.view); it.onTap = null }
+        videoLayer?.let { it.removeView(p.view); it.onTap = null; it.removeQuality() }
         p.release()
     }
     private var videoLayer: VideoLayer? = null

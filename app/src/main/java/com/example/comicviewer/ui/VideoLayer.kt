@@ -69,6 +69,8 @@ class VideoLayer(
         refreshChips()
     }
 
+    private var qualityChip: TextView? = null
+
     /** 앱 플레이어 재생 시 화질 상한 칩(자동/720p/480p/360p) */
     fun addQuality(cur: Int, onChange: (Int) -> Unit) {
         val hs = intArrayOf(0, 720, 480, 360)
@@ -76,8 +78,12 @@ class VideoLayer(
         fun name() = if (hs[i] == 0) "화질 자동" else "${hs[i]}p"
         val c = chip { i = (i + 1) % hs.size; (it as TextView).text = name(); onChange(hs[i]) }
         c.text = name()
+        qualityChip = c
         row.addView(c, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
     }
+
+    /** 웹 플레이어로 돌아가면 화질 칩 제거 */
+    fun removeQuality() { qualityChip?.let { row.removeView(it) }; qualityChip = null }
 
     private fun refreshChips() {
         fitChip.text = fitNames[fit]
