@@ -39,8 +39,11 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.net.Uri
+import android.net.http.SslError
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -139,6 +142,7 @@ class MainActivity : Activity() {
         setupEdgeToEdge()
 
         prefs = AppPrefs(this)
+        BypassProxy.init(prefs.raw)
         if (prefs.bypass) BypassProxy.apply(true)
         store = ViewerStore(prefs.raw)
         adStore = AdBlockStore(prefs.raw)
@@ -211,6 +215,24 @@ class MainActivity : Activity() {
     }
 
     private var earlyAdInjected = false
+    private var lastNavUrl: String? = null
+    private val bypassReload = Runnable {
+        val u = lastNavUrl
+        if (web.url?.contains("warning.or.kr") == true && u != null) web.loadUrl(u) else web.reload()
+    }
+    private val BLOCK_ERRORS = intArrayOf(
+        WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
+        WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
+    )
+
+    /** 차단으로 보이는 오류면 우회 목록에 넣고 우회 적용 후 다시 불러온다(호스트당 1회). */
+    private fun learnBlocked(host: String?, mainFrame: Boolean): Boolean {
+        val added = BypassProxy.learn(host) {
+            runOnUiThread { pageHandler.removeCallbacks(bypassReload); pageHandler.postDelayed(bypassReload, 300) }
+        }
+        if (added && mainFrame) Toast.makeText(this, "차단 사이트로 확인돼 우회해서 다시 불러와요", Toast.LENGTH_SHORT).show()
+        return added
+    }
     private var adBlockMode = false
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -313,6 +335,8 @@ class MainActivity : Activity() {
                 pageAnim?.cancel()
                 stopHold()
                 syncUrl(u)
+                if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(lastNavUrl?.let { Uri.parse(it).host }, true)
+                else lastNavUrl = u
                 pageHandler.postDelayed({ if (web.progress < 100) showLoad(100) }, 15000)
                 for (i in 1..8) pageHandler.postDelayed({ checkTitle() }, 1000L * i)
             }
@@ -336,7 +360,12 @@ class MainActivity : Activity() {
                 }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                if (e.errorCode in BLOCK_ERRORS && learnBlocked(r.url.host, r.isForMainFrame)) return
                 if (r.isForMainFrame) Toast.makeText(this@MainActivity, "로드 실패 · ${e.description}", Toast.LENGTH_SHORT).show()
+            }
+            override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: SslError) {
+                learnBlocked(Uri.parse(e.url).host, false) // 통신사 DNS 변조로 다른 서버 인증서가 온 경우
+                h.cancel()
             }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val s = r.url.scheme

@@ -1,5 +1,6 @@
 package com.example.comicviewer.domain
 
+import android.content.SharedPreferences
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -26,6 +27,7 @@ import kotlin.concurrent.thread
 /**
  * 통신사 차단(DNS·SNI) 우회용 로컬 프록시.
  * WebView 요청을 127.0.0.1 프록시로 돌려 DoH로 주소를 풀고, TLS ClientHello(SNI)·HTTP Host를 TCP 조각으로 나눠 보낸다.
+ * 역방향 우회(reverse bypass)를 지원하는 WebView에서는 차단으로 학습된 도메인만 프록시를 거치고, 나머지는 직접 연결(HTTP/3 포함)한다.
  */
 object BypassProxy {
     private var server: ServerSocket? = null
@@ -33,15 +35,52 @@ object BypassProxy {
     private val inflight = ConcurrentHashMap<String, Future<List<InetAddress>>>()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
     private val now get() = System.currentTimeMillis()
+    private var prefs: SharedPreferences? = null
+    private val hosts = ConcurrentHashMap.newKeySet<String>() // 프록시를 거칠(차단된) 도메인
+    @Volatile private var on = false
+    @Volatile private var reverse = false
 
-    fun apply(on: Boolean) {
+    fun init(p: SharedPreferences) {
+        if (prefs != null) return
+        prefs = p
+        p.getStringSet("bypass_hosts", null)?.let { hosts.addAll(it) }
+    }
+
+    fun apply(on: Boolean, done: () -> Unit = {}) {
+        this.on = on
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
         val exec = Executor { it.run() }
         val pc = ProxyController.getInstance()
         if (on) {
             val port = start()
-            pc.setProxyOverride(ProxyConfig.Builder().addProxyRule("127.0.0.1:$port").build(), exec) {}
-        } else pc.clearProxyOverride(exec) {}
+            reverse = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)
+            val b = ProxyConfig.Builder().addProxyRule("127.0.0.1:$port")
+            if (reverse) {
+                hosts.forEach { b.addBypassRule(it); b.addBypassRule("*.$it") }
+                b.setReverseBypassEnabled(true)
+            }
+            pc.setProxyOverride(b.build(), exec) { done() }
+        } else pc.clearProxyOverride(exec) { done() }
+    }
+
+    /** 차단으로 보이는 호스트를 우회 목록에 추가. 새로 추가돼 다시 불러와야 하면 true(적용 후 [done] 호출). */
+    fun learn(host: String?, done: () -> Unit): Boolean {
+        val d = domainOf(host ?: return false) ?: return false
+        if (!on || !reverse || !hosts.add(d)) return false
+        prefs?.edit()?.putStringSet("bypass_hosts", HashSet(hosts))?.apply()
+        apply(true, done)
+        return true
+    }
+
+    /** a.b.example.com → example.com, x.comic.co.kr → comic.co.kr */
+    private fun domainOf(host: String): String? {
+        val h = host.lowercase().trim('.')
+        if (h.isEmpty() || h.all { it.isDigit() || it == '.' } || h.contains(':')) return null
+        val p = h.split('.')
+        if (p.size <= 2) return h
+        val sld = setOf("co", "or", "ne", "go", "ac", "re", "pe", "com", "net", "org", "edu", "gov")
+        val n = if (p.last().length == 2 && p[p.size - 2] in sld) 3 else 2
+        return p.takeLast(n).joinToString(".")
     }
 
     @Synchronized private fun start(): Int {
