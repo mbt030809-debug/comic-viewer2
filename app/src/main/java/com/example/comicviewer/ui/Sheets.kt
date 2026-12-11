@@ -416,7 +416,7 @@ object Sheets {
         // 4. 도구 · 버튼 (광고 제거 + 플로팅 버튼)
         group("도구 · 버튼", R.drawable.ic_apps) {
             actionRow("광고 제거") { dlg.dismiss(); cb.onOpenAdBlocker() }
-            sw("차단 사이트 우회", prefs.bypass) { prefs.bypass = it; BypassProxy.apply(it); needReload = true }
+            sw("차단 사이트 우회", prefs.bypass) { prefs.bypass = it; if (!it) BypassProxy.forget(); BypassProxy.apply(it); needReload = true }
             divider()
             bar("플로팅 버튼 크기", 32, 96, prefs.btnSize, { "${it}dp" }) { prefs.btnSize = it; cb.onBtnSizeChanged() }
             bar("플로팅 버튼 투명도", 20, 100, prefs.btnAlpha, { "$it%" }) { prefs.btnAlpha = it; cb.onBtnAlphaChanged() }

@@ -93,6 +93,12 @@ object BypassProxy {
         return true
     }
 
+    /** 학습한 차단 도메인 목록 비우기(우회를 끌 때). 다시 켜면 차단될 때 새로 학습한다 */
+    fun forget() {
+        hosts.clear()
+        prefs?.edit()?.remove("bypass_hosts")?.apply()
+    }
+
     /** 이 호스트를 우회 프록시로 보낼지(WebView 규칙과 같은 기준) */
     private fun uses(host: String): Boolean {
         val d = domainOf(host) ?: return false

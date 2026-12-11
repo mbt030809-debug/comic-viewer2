@@ -40,6 +40,8 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.CookieManager
@@ -226,12 +228,19 @@ class MainActivity : Activity() {
         if (web.url?.contains("warning.or.kr") == true && u != null) web.loadUrl(u) else web.reload()
     }
     private val BLOCK_ERRORS = intArrayOf(
-        WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
-        WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
-    )
+        WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
+    ) // 시간 초과는 느린 서버·약한 신호에서도 나서 차단 신호로 보지 않음
+
+    /** 인터넷이 실제로 되는 상태인지(오프라인·인증 전 와이파이에서 난 오류를 차단으로 학습하지 않게) */
+    private fun online(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        val c = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     /** 차단으로 보이는 오류면 우회 목록에 넣고 우회 적용 후 다시 불러온다(호스트당 1회). */
     private fun learnBlocked(host: String?, mainFrame: Boolean): Boolean {
+        if (!online()) return false
         val added = BypassProxy.learn(host) {
             runOnUiThread { pageHandler.removeCallbacks(bypassReload); pageHandler.postDelayed(bypassReload, 300) }
         }
