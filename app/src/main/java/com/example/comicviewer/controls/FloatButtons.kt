@@ -16,7 +16,6 @@ import kotlin.math.abs
  */
 class FloatButtons(private val a: MainActivity) {
     var editMode = false
-    var videoPicked = false  // 영상을 탭해야 ▶ 버튼 표시 (편집 모드에서는 위치 지정용으로 항상 표시)
 
     private fun btns(): List<View> = listOf(R.id.autoBtn, R.id.downBtn, R.id.videoBtn).map { a.findViewById<View>(it) }
 

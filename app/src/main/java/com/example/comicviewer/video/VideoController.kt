@@ -81,12 +81,14 @@ class VideoController(
     }
 
     /** 웹 화면에 두 손가락 동시 톡 → 그 자리 영상을 전체화면(앱 플레이어)으로 */
-    val twoTap by lazy { TwoFingerTap(act) { x, y -> if (!isShowing) requestFullscreen(x, y) } }
+    val twoTap by lazy { TwoFingerTap(act) { _, _ -> if (!isShowing) requestFullscreen(touched = true) } }
 
-    /** 페이지에서 고른(또는 가장 큰) 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달). x,y가 있으면 그 자리 영상 */
-    fun requestFullscreen(x: Float = -1f, y: Float = -1f) {
-        val at = if (x >= 0f) VideoScripts.pickAt(x, y) + ";" else ""
-        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";" + at + "window.__cvWantFs=1;") {
+    /**
+     * 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달).
+     * touched = 두 손가락이 닿은 그 영상만(없으면 열지 않음), 아니면(회전 직후 다시 열기) 가장 잘 보이는 영상
+     */
+    private fun requestFullscreen(touched: Boolean) {
+        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";window.__cvWantFs=" + (if (touched) 1 else 2) + ";") {
             val now = SystemClock.uptimeMillis()
             val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
             val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)
@@ -106,6 +108,7 @@ class VideoController(
     fun exit(fromWeb: Boolean = false): Boolean {
         if (!isShowing && !reentering) return false
         stopNative(resumeWeb = true)
+        web.evaluateJavascript(VideoScripts.SESSION_END, null)
         h.removeCallbacksAndMessages(null)
         layer?.let { it.removeAllViews(); (act.window.decorView as ViewGroup).removeView(it) }
         layer = null
@@ -114,7 +117,7 @@ class VideoController(
         val quickDrop = fromWeb && !retried && SystemClock.uptimeMillis() - shownAt < 1500 && act.requestedOrientation != prevOrientation
         if (quickDrop) {
             retried = true; reentering = true
-            h.postDelayed({ if (reentering && !isShowing) requestFullscreen() }, 180)
+            h.postDelayed({ if (reentering && !isShowing) requestFullscreen(touched = false) }, 180)
             h.postDelayed(restoreRun, 1000)
             return true
         }
@@ -129,19 +132,26 @@ class VideoController(
         onBars(false)
     }
 
-    /** 앱 플레이어로 이어 재생. 후보 주소(영상의 실제 주소, 수집된 목록)를 차례로 시도하고 모두 실패하면 웹 플레이어 */
+    /**
+     * 앱 플레이어로 이어 재생. 주소는 세션 영상의 것만 쓴다(다른 영상 주소로 넘어가지 않음):
+     * 영상 자체 주소(mp4 등) → 그 영상이 불러온 목록(HLS/DASH) → 영상이 iframe 안이거나 페이지에 하나뿐이면 페이지에서 잡은 목록
+     */
     private fun startNative(l: VideoLayer) {
         web.evaluateJavascript(VideoScripts.VIDEO_INFO) { r ->
             if (layer !== l || native != null) return@evaluateJavascript
             val o = runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull()
             val src = o?.optString("s").orEmpty()
+            val man = o?.optString("m").orEmpty()
             val t = o?.optDouble("t", 0.0) ?: catcher.lastTime // 영상이 iframe 안이면 수집기가 알려 준 위치
-            val cands = ArrayList<StreamCatcher.Stream>()
-            if (src.startsWith("http")) cands += StreamCatcher.Stream(src, "file", catcher.headersFor(src) ?: mapOf("Referer" to (web.url ?: "")))
-            catcher.stream?.let { s ->
-                // blob(MSE) 영상이면 목록(HLS/DASH)만 후보. 다른 영상의 mp4 주소를 잘못 틀지 않게
-                if (s.url != src && !(src.startsWith("blob:") && s.kind == "file")) cands += s
+            fun hdr(u: String) = catcher.headersFor(u) ?: mapOf("Referer" to (web.url ?: ""))
+            val s = when {
+                o == null -> catcher.stream                                   // iframe 안 플레이어(그 페이지의 영상)
+                src.startsWith("http") -> StreamCatcher.Stream(src, "file", hdr(src))
+                man.startsWith("http") -> StreamCatcher.Stream(man, o.optString("k"), hdr(man))
+                o.optInt("n") <= 1 -> catcher.stream?.takeIf { it.kind != "file" }
+                else -> null
             }
+            val cands = listOfNotNull(s)
             if (cands.isEmpty()) {
                 if (catcher.drm || src.startsWith("blob:"))
                     Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "이 사이트는 영상 주소를 숨겨서 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()

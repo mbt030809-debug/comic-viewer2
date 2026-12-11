@@ -3,34 +3,45 @@ package com.example.comicviewer.video
 /**
  * [영상 계층 4: 웹 영상 제어] 웹 페이지의 영상에 넣는 JavaScript 모음.
  * 대상 영상 고르기(FS_V), 한 번에 하나만 재생, 앱 플레이어로 넘길 때 멈춤·잡아 두기·이어 재생, 주소 수집기(MEDIA_HOOK).
+ *
+ * 전체화면 한 번 = 영상 세션 하나(window.__cvS = {v: 대상 영상}).
+ * - 만들기: 두 손가락 톡(openFs) 또는 사이트 자체 전체화면 직후 [VIDEO_INFO]가 한 번 정함
+ * - 쓰기: 이후 모든 스크립트(FS_V)는 세션 영상만 대상으로 함
+ * - 버리기: 전체화면을 닫을 때 [SESSION_END]. 페이지 전체에 남는 '마지막으로 누른 영상' 같은 값은 두지 않는다
+ * 영상 주소도 영상마다 붙인다(video.__cvMan: 그 영상이 불러온 HLS/DASH 목록, 영상을 다시 쓰면 지움).
  */
 object VideoScripts {
-    /** 사용자가 탭한 <video>를 기억하고 앱에 알린다. __cvWantFs=1이면 클릭 제스처 안에서 바로 전체화면 요청 */
+    /**
+     * 두 손가락이 닿은 자리의 영상을 실제 터치로 정해 둔다(그림자 DOM 포함). 앱이 두 손가락 톡을 알아채면
+     * __cvWantFs(1=그 영상, 2=회전 직후 다시 열기: 가장 잘 보이는 영상)를 켜고 합성 클릭을 보내 제스처 안에서 전체화면 요청
+     */
     const val VIDEO_PICK = """(function(){
 if(window.__cvPick)return;window.__cvPick=1;
-function openFs(){
- var vs=[].slice.call(document.querySelectorAll('video'));
- vs.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight});
- var v=(window.__cvVideo&&document.contains(window.__cvVideo))?window.__cvVideo:vs[0];
- if(!v){__cvBridge.videoResult(false);return;}
+document.addEventListener('touchstart',function(e){if(e.touches.length!=2)return;var v=null;
+ try{var p=e.composedPath();for(var i=0;i<p.length;i++)if(p[i].tagName=='VIDEO'){v=p[i];break}}catch(x){}
+ if(!v)try{var a=e.touches[0],b=e.touches[1],els=document.elementsFromPoint((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2);
+  for(var j=0;j<els.length;j++)if(els[j].tagName=='VIDEO'){v=els[j];break}}catch(x){}
+ window.__cvTwo={v:v,t:Date.now()}},{capture:true,passive:true});
+function fail(){window.__cvS=null;__cvBridge.videoResult(false)}
+function openFs(m){
+ var T=window.__cvTwo,v=null;window.__cvTwo=null;
+ if(m==1)v=(T&&Date.now()-T.t<2000&&T.v&&document.contains(T.v))?T.v:null;
+ else{var bs=0;[].forEach.call(document.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
+  var s=Math.max(0,Math.min(b.right,innerWidth)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,innerHeight)-Math.max(b.top,0));
+  if(s>bs){bs=s;v=x}})}
+ if(!v){fail();return}
+ window.__cvS={v:v};
  try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(x){}
  try{
   var f=v.requestFullscreen||v.webkitRequestFullscreen;
-  if(f){var p=f.call(v);if(p&&p.catch)p.catch(function(){__cvBridge.videoResult(false)});}
+  if(f){var p=f.call(v);if(p&&p.catch)p.catch(fail);}
   else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}
-  else __cvBridge.videoResult(false);
- }catch(x){__cvBridge.videoResult(false)}
+  else fail();
+ }catch(x){fail()}
 }
 document.addEventListener('click',function(e){
- if(window.__cvWantFs){
-  window.__cvWantFs=0;e.stopImmediatePropagation();e.preventDefault();openFs();return;
- }
- var v=null;
- try{var els=document.elementsFromPoint(e.clientX,e.clientY);
-  for(var i=0;i<els.length;i++){if(els[i].tagName=='VIDEO'){v=els[i];break}}}catch(x){}
- if(!v&&e.target&&e.target.tagName=='VIDEO')v=e.target;
- if(v){window.__cvVideo=v;__cvBridge.videoPicked(true)}
- else{window.__cvVideo=null;__cvBridge.videoPicked(false)}
+ var m=window.__cvWantFs;if(!m)return;
+ window.__cvWantFs=0;e.stopImmediatePropagation();e.preventDefault();openFs(m);
 },true);
 var IS_INT='a,button,input,textarea,select,label,summary,video,audio,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[onclick],[contenteditable],.cv-keep';
 document.addEventListener('click',function(e){
@@ -69,6 +80,7 @@ if(window.__cvHook)return;window.__cvHook=1;
 var seen={};
 function B(){return window.__cvBridge}
 function rep(u,k){try{if(k!='drm'){if(!u||!/^https?:/i.test(u))return;u=new URL(u,location.href).href}
+ if(k=='hls'||k=='dash'){var L=window.__cvLd;if(L&&!L.v.__cvMan&&Date.now()-L.t<8000)L.v.__cvMan={u:u,k:k}}
  if(seen[k+u])return;seen[k+u]=1;var b=B();if(b&&b.mediaFound)b.mediaFound(u,k,location.href)}catch(e){}}
 function sniff(t){if(typeof t!='string')return '';var s=t.slice(0,1024).replace(/^\uFEFF/,'').replace(/^\s+/,'');
  if(s.indexOf('#EXTM3U')==0)return 'hls';if(/<MPD[\s>]/.test(t.slice(0,4096)))return 'dash';return ''}
@@ -83,6 +95,8 @@ try{var F=window.fetch;if(F)window.fetch=function(){var p=F.apply(this,arguments
    r.clone().text().then(function(t){var k=sniff(t);if(k)rep(r.url,k)}).catch(function(){})}catch(e){}}).catch(function(){});
  return p}}catch(e){}
 try{var M=navigator.requestMediaKeySystemAccess;if(M)navigator.requestMediaKeySystemAccess=function(){rep('','drm');return M.apply(this,arguments)}}catch(e){}
+document.addEventListener('loadstart',function(e){var v=e.target;if(v&&v.tagName=='VIDEO'){v.__cvMan=null;
+ if(/^blob:/.test(v.currentSrc||v.src||''))window.__cvLd={v:v,t:Date.now()}}},true);
 document.addEventListener('loadedmetadata',function(e){var v=e.target;if(v&&v.tagName=='VIDEO'&&/^https?:/i.test(v.currentSrc||''))rep(v.currentSrc,'file')},true);
 var lt=0;document.addEventListener('timeupdate',function(e){var v=e.target,n=Date.now();
  if(v&&v.tagName=='VIDEO'&&!v.paused&&n-lt>1000){lt=n;var b=B();if(b&&b.videoTime)b.videoTime(v.currentTime)}},true);
@@ -107,11 +121,6 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
     /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
     const val FRAMES_PAUSE = "window.postMessage({__cv:'pause'},'*')"
 
-    /** 이 점(웹 화면 픽셀)에 있는 영상을 전체화면 대상으로 고른다. 없으면 기존 규칙(고른 것/가장 큰 것) */
-    fun pickAt(x: Float, y: Float) = "(function(){var r=window.devicePixelRatio||1,v=null;" +
-        "try{var els=document.elementsFromPoint($x/r,$y/r);for(var i=0;i<els.length;i++)if(els[i].tagName=='VIDEO'){v=els[i];break}}catch(e){}" +
-        "if(v)window.__cvVideo=v})()"
-
     /** 탭을 가릴 때: 모든 프레임의 영상·소리를 멈추고 다시 재생되지 않게 잡아 둔다 */
     const val TAB_HIDE = "window.postMessage({__cv:'pause'},'*');[].forEach.call(document.querySelectorAll('audio'),function(m){try{m.pause()}catch(x){}})"
 
@@ -135,8 +144,8 @@ run();setTimeout(run,2000);setTimeout(run,5000);
      * 쇼츠처럼 옆 영상이 같이 들어 있는 목록에서 첫 영상(이전 영상)을 잡던 문제를 막는다.
      * 전체화면 요소가 iframe이면 v=null(그 안 영상은 MEDIA_HOOK이 메시지로 처리), 다른 페이지 영상을 잘못 잡지 않는다.
      */
-    private const val FS_V = """var r=document.fullscreenElement||document.webkitFullscreenElement||document;
-var v=r.tagName=='VIDEO'?r:r.tagName=='IFRAME'?null:(window.__cvVideo&&r.contains(window.__cvVideo))?window.__cvVideo:(function(){
+    private const val FS_V = """var r=document.fullscreenElement||document.webkitFullscreenElement||document,S=window.__cvS;
+var v=(S&&S.v&&document.contains(S.v)&&(r===S.v||r.contains(S.v)))?S.v:r.tagName=='VIDEO'?r:r.tagName=='IFRAME'?null:(function(){
  var W=innerWidth,H=innerHeight,best=null,bs=0;
  [].forEach.call(r.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
   var s=Math.max(0,Math.min(b.right,W)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,H)-Math.max(b.top,0))*(x.paused?1:2);
@@ -174,10 +183,15 @@ v.style.transform=t==c?'':'scale('+(t/c)+')';
 })()"""
 
     /** 전체화면 영상의 주소·재생 위치(앱 플레이어로 넘길 때) */
+    /** 세션 시작: 대상 영상을 세션으로 정하고 그 영상의 주소(s)·위치(t)·목록 주소(m, 종류 k)·페이지 영상 수(n)를 돌려줌 */
     const val VIDEO_INFO = """(function(){
 $FS_V
-return v?JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0}):'';
+if(!v)return '';window.__cvS={v:v};var M=v.__cvMan;
+return JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0,m:M?M.u:'',k:M?M.k:'',n:document.querySelectorAll('video').length});
 })()"""
+
+    /** 세션 끝: 대상 영상을 잊는다(전체화면을 닫을 때) */
+    const val SESSION_END = "window.__cvS=null"
 
     const val VIDEO_PAUSE = """(function(){
 $FS_V

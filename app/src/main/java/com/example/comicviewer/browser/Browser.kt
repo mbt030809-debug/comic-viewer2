@@ -96,8 +96,6 @@ class Browser(private val a: MainActivity) {
             @JavascriptInterface
             fun videoTime(t: Double) { catcher.lastTime = t }
             @JavascriptInterface
-            fun videoPicked(on: Boolean) { if (shown()) a.runOnUiThread { a.buttons.videoPicked = on; a.buttons.applyEditVisual() } }
-            @JavascriptInterface
             fun toggleMenu() {
                 if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
             }
@@ -155,6 +153,7 @@ class Browser(private val a: MainActivity) {
                 catcher.reset()
                 syncUrl(u, tabId, shown())
                 if (!shown()) return
+                a.video.exit()
                 resetPageState()
                 a.history.curKey = null
                 a.history.saving = false
@@ -167,7 +166,6 @@ class Browser(private val a: MainActivity) {
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
                 syncUrl(u, tabId, shown())
-                if (shown() && a.buttons.videoPicked) { a.buttons.videoPicked = false; a.buttons.applyEditVisual() }
             }
             override fun onPageFinished(v: WebView, u: String) {
                 syncUrl(u, tabId, shown())
@@ -208,7 +206,6 @@ class Browser(private val a: MainActivity) {
     /** 페이지가 바뀌거나 다른 탭으로 넘어갈 때 읽기·영상 버튼 상태를 비운다 */
     fun resetPageState() {
         adBlockMode = false
-        a.buttons.videoPicked = false; a.buttons.applyEditVisual()
         a.pageHandler.removeCallbacksAndMessages(null)
         a.reader.snapInfo = null
         a.analyzer.cancelPending()
