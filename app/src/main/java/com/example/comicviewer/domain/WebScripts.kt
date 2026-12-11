@@ -131,6 +131,10 @@ v.currentTime=Math.max(0,t);
     fun buildMainScript(two: Boolean, rtl: Boolean, gap: Int): String =
         SCRIPT.replace("__TWO__", "$two").replace("__RTL__", "$rtl").replace("__GAP__", "$gap")
 
+    /** 이 사이트에 저장된 광고 제거 규칙(이미지 주소·위치·요소)이 하나라도 있는지 */
+    const val HAS_AD_RULES = """(function(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');
+return !!((r.urls&&r.urls.length)||(r.idx&&r.idx.length)||(r.sels&&r.sels.length))}catch(e){return false}})()"""
+
     /** 페이지가 그려지기 시작하는 시점에 즉시 실행: CSS 선택자 선제 숨김 + 차단 URL 동기화 */
     const val EARLY_AD_SCRIPT = """(function(){
 try{

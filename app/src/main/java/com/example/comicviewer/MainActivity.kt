@@ -332,6 +332,7 @@ class MainActivity : Activity() {
                 v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
+                if (!prefs.two) injectAdRules()
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
@@ -949,9 +950,16 @@ class MainActivity : Activity() {
 
     private fun injectScript() {
         snapInfo = null
-        if (!prefs.two) return
+        if (!prefs.two) { injectAdRules(); return }
         quietUntil = System.currentTimeMillis() + 9000
         web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
+    }
+
+    /** 한쪽 보기에서도 이 사이트에 저장된 광고 제거 규칙이 있으면 규칙 적용 스크립트를 넣는다(없으면 아무것도 안 함) */
+    private fun injectAdRules() {
+        web.evaluateJavascript(WebScripts.HAS_AD_RULES) { r ->
+            if (r == "true" && !prefs.two) web.evaluateJavascript(WebScripts.buildMainScript(false, prefs.rtl, prefs.gap), null)
+        }
     }
 
     // ---- 전체화면 & 시스템 바 ----
