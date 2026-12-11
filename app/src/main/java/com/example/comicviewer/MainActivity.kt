@@ -73,6 +73,8 @@ import com.example.comicviewer.chrome.Bars
 import com.example.comicviewer.chrome.TabBar
 import com.example.comicviewer.chrome.UrlBar
 import com.example.comicviewer.controls.FloatButtons
+import com.example.comicviewer.reader.ReadHistory
+import com.example.comicviewer.reader.Scroller
 import com.example.comicviewer.data.AdBlockStore
 import com.example.comicviewer.data.AppPrefs
 import com.example.comicviewer.data.TabStore
@@ -104,6 +106,8 @@ class MainActivity : Activity() {
     internal val bars = Bars(this)
     internal val urlBar = UrlBar(this)
     internal val tabs = TabBar(this)
+    internal val reader = Scroller(this)
+    internal val history = ReadHistory(this)
 
     internal lateinit var web: WebView
     internal lateinit var autoBtn: Button
@@ -119,21 +123,7 @@ class MainActivity : Activity() {
     internal var rootW = 0
     internal val expanded get() = (if (rootW > 0) rootW / density else resources.configuration.screenWidthDp.toFloat()) >= 600f
 
-    internal var quietUntil = 0L
-
-    internal var pageAnim: ValueAnimator? = null
     internal var activeDialog: Dialog? = null
-    internal var tickRunnable: Runnable? = null
-
-    internal var auto = false
-    internal var resumeAuto = false
-    internal val clearResume = Runnable { resumeAuto = false }
-
-    internal fun armResume() {
-        resumeAuto = true
-        appHandler.removeCallbacks(clearResume)
-        appHandler.postDelayed(clearResume, 20_000)
-    }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(b: Bundle?) {
@@ -156,7 +146,7 @@ class MainActivity : Activity() {
         updater = UpdateManager(this) { sheetWidth() }
         regionEditor = RegionEditor(this, prefs) {
             analyzer.clear()
-            scheduleAnalysis()
+            reader.scheduleAnalysis()
         }
 
         web = findViewById(R.id.web)
@@ -168,7 +158,7 @@ class MainActivity : Activity() {
         nextBtn = findViewById(R.id.nextBtn)
 
         applyKeepOn()
-        initScrollBar()
+        reader.initScrollBar()
         setupWebView()
         setupToolbarButtons()
 
@@ -178,7 +168,7 @@ class MainActivity : Activity() {
         buttons.applyBtnSize()
         buttons.init()
         buttons.applyEditVisual()
-        applyCalm()
+        reader.applyCalm()
 
         if (prefs.foldAutoTwo) {
             prefs.two = expanded
@@ -291,7 +281,7 @@ class MainActivity : Activity() {
             override fun onShowCustomView(view: View, cb: CustomViewCallback) = video.show(view, cb)
             override fun onHideCustomView() { video.exit(fromWeb = true) }
             override fun onReceivedTitle(v: WebView, t: String?) {
-                titleFresh = true
+                history.titleFresh = true
                 if (tabStore.updateActive(title = t)) tabs.render()
             }
         }
@@ -318,28 +308,28 @@ class MainActivity : Activity() {
                 adBlockMode = false
                 buttons.videoPicked = false; buttons.applyEditVisual()
                 pageHandler.removeCallbacksAndMessages(null)
-                snapInfo = null
+                reader.snapInfo = null
                 analyzer.cancelPending()
-                curKey = null
-                saving = false
-                titleStable = 0
-                titleFresh = false
-                atBottomShown = false
+                history.curKey = null
+                history.saving = false
+                history.titleStable = 0
+                history.titleFresh = false
+                reader.atBottomShown = false
                 nextBtn.visibility = View.GONE
-                pageAnim?.cancel()
-                stopHold()
+                reader.pageAnim?.cancel()
+                reader.stopHold()
                 syncUrl(u)
                 if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(lastNavUrl?.let { Uri.parse(it).host }, true)
                 else lastNavUrl = u
                 pageHandler.postDelayed({ if (web.progress < 100) urlBar.showLoad(100) }, 15000)
-                for (i in 1..8) pageHandler.postDelayed({ checkTitle() }, 1000L * i)
+                for (i in 1..8) pageHandler.postDelayed({ history.checkTitle() }, 1000L * i)
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
                 syncUrl(u)
                 if (buttons.videoPicked) { buttons.videoPicked = false; buttons.applyEditVisual() }
             }
             override fun onPageFinished(v: WebView, u: String) {
-                titleFresh = true
+                history.titleFresh = true
                 syncUrl(u)
                 if (tabStore.updateActive(url = u, title = v.title)) tabs.render()
                 injectScript()
@@ -347,13 +337,13 @@ class MainActivity : Activity() {
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PRELOAD, null)
-                pageHandler.postDelayed({ checkTitle() }, 300)
-                if (resumeAuto) {
-                    resumeAuto = false
-                    pageHandler.postDelayed({ applyAuto(true) }, prefs.nextWait * 100L)
-                } else if (auto && prefs.autoPageMode) {
-                    pageHandler.removeCallbacks(pageAutoRun)
-                    pageHandler.postDelayed(pageAutoRun, 1500)
+                pageHandler.postDelayed({ history.checkTitle() }, 300)
+                if (reader.resumeAuto) {
+                    reader.resumeAuto = false
+                    pageHandler.postDelayed({ reader.applyAuto(true) }, prefs.nextWait * 100L)
+                } else if (reader.auto && prefs.autoPageMode) {
+                    pageHandler.removeCallbacks(reader.pageAutoRun)
+                    pageHandler.postDelayed(reader.pageAutoRun, 1500)
                 }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
@@ -370,7 +360,7 @@ class MainActivity : Activity() {
             }
         }
         bars.attachDrag()
-        web.setOnScrollChangeListener { _, _, _, _, _ -> onScrolled() }
+        web.setOnScrollChangeListener { _, _, _, _, _ -> reader.onScrolled() }
     }
 
     internal fun setupToolbarButtons() {
@@ -380,11 +370,11 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.historyBtn).setOnClickListener { openHistory() }
         findViewById<View>(R.id.editBtn).setOnClickListener { buttons.editMode = !buttons.editMode; buttons.applyEditVisual() }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { openSettings() }
-        autoBtn.setOnClickListener { applyAuto(!auto) }
-        nextBtn.setOnClickListener { goNext() }
-        findViewById<View>(R.id.downBtn).setOnClickListener { pageScroll(1) }
+        autoBtn.setOnClickListener { reader.applyAuto(!reader.auto) }
+        nextBtn.setOnClickListener { reader.goNext() }
+        findViewById<View>(R.id.downBtn).setOnClickListener { reader.pageScroll(1) }
         findViewById<View>(R.id.videoBtn).setOnClickListener { video.requestFullscreen() }
-        findViewById<View>(R.id.topBtn).setOnClickListener { pageAnim?.cancel(); applyAuto(false); web.scrollTo(0, 0) }
+        findViewById<View>(R.id.topBtn).setOnClickListener { reader.pageAnim?.cancel(); reader.applyAuto(false); web.scrollTo(0, 0) }
         findViewById<View>(R.id.addTabBtn).setOnClickListener { tabs.add() }
     }
 
@@ -408,17 +398,17 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         video.exit()
-        tickRunnable?.let { track.removeCallbacks(it) }
+        reader.tickRunnable?.let { track.removeCallbacks(it) }
         activeDialog?.dismiss()
         activeDialog = null
         regionEditor.close()
-        pageAnim?.cancel()
+        reader.pageAnim?.cancel()
         bars.menuAnim?.cancel()
         updater.unregister()
         analyzer.shutdown()
         store.shutdown()
-        applyAuto(false)
-        stopHold()
+        reader.applyAuto(false)
+        reader.stopHold()
         pageHandler.removeCallbacksAndMessages(null)
         appHandler.removeCallbacksAndMessages(null)
         web.destroy()
@@ -426,13 +416,13 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        calmSeconds = 0
+        reader.calmSeconds = 0
         syncUrl(web.url)
-        touching = false
-        applyAuto(false)
-        stopHold()
+        reader.touching = false
+        reader.applyAuto(false)
+        reader.stopHold()
         video.pause()
-        savePosNow(sync = true)
+        history.savePosNow(sync = true)
         web.onPause()
         CookieManager.getInstance().flush()
         super.onPause()
@@ -451,8 +441,8 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(k: Int, e: KeyEvent): Boolean = if (!prefs.volScroll) super.onKeyDown(k, e) else when (k) {
-        KeyEvent.KEYCODE_VOLUME_DOWN -> { if (e.repeatCount == 0 && !regionEditor.isOpen) pageScroll(1); true }
-        KeyEvent.KEYCODE_VOLUME_UP -> { if (e.repeatCount == 0 && !regionEditor.isOpen) pageScroll(-1); true }
+        KeyEvent.KEYCODE_VOLUME_DOWN -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.pageScroll(1); true }
+        KeyEvent.KEYCODE_VOLUME_UP -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.pageScroll(-1); true }
         else -> super.onKeyDown(k, e)
     }
 
@@ -464,42 +454,9 @@ class MainActivity : Activity() {
         urlBar.showUrl(u)
     }
 
-    internal fun applyCalm() { if (!prefs.calmMode) setMask(false) }
-
     internal fun applyKeepOn() {
         if (prefs.keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    // ---- 꾹 누름 연속 스크롤 ----
-    internal var holding = false
-    internal val holdFrame = object : Choreographer.FrameCallback {
-        var last = 0L; var acc = 0f; var t0 = 0L
-        override fun doFrame(t: Long) {
-            if (!holding) return
-            if (t0 == 0L) t0 = t
-            if (last != 0L) {
-                acc += prefs.holdSpeed * (if (prefs.calmMode) minOf(1f, (t - t0) / 1.0e9f) else 1f) * (t - last) / 1e9f
-                val d = acc.toInt()
-                if (d != 0) { web.scrollBy(0, d); acc -= d }
-                if (atBottom()) { stopHold(); return }
-            }
-            last = t
-            Choreographer.getInstance().postFrameCallback(this)
-        }
-    }
-
-    internal fun startHold() {
-        holding = true; applyAuto(false); pageAnim?.cancel(); bars.setFull(true)
-        holdFrame.last = 0L; holdFrame.acc = 0f; holdFrame.t0 = 0L
-        applyCalm()
-        Choreographer.getInstance().postFrameCallback(holdFrame)
-    }
-
-    internal fun stopHold() {
-        holding = false
-        Choreographer.getInstance().removeFrameCallback(holdFrame)
-        applyCalm()
     }
 
     internal fun applyScale() {
@@ -521,9 +478,9 @@ class MainActivity : Activity() {
     }
 
     internal fun injectScript() {
-        snapInfo = null
+        reader.snapInfo = null
         if (!prefs.two) { injectAdRules(); return }
-        quietUntil = System.currentTimeMillis() + 9000
+        reader.quietUntil = System.currentTimeMillis() + 9000
         web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
     }
 
@@ -534,340 +491,12 @@ class MainActivity : Activity() {
         }
     }
 
-    internal var touching = false
-    internal var touchEndAt = 0L
-
-    internal fun userScrolling() = touching || System.currentTimeMillis() - touchEndAt < 1500
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && bars.full) bars.applySystemBars(true)
     }
 
-    internal var atBottomShown = false
-    internal fun atBottom() = web.contentHeight > 0 && web.scrollY > 0 &&
         web.scrollY + web.height - (if (bars.full) 0 else bars.navInset) >= web.contentHeight * density - 80
-
-    // ---- 스크롤바 ----
-    @SuppressLint("ClickableViewAccessibility")
-    internal fun initScrollBar() {
-        track = findViewById(R.id.scrollTrack)
-        thumb = findViewById(R.id.scrollThumb)
-        val thumbBg = GradientDrawable().apply { cornerRadius = 3 * density; setColor(getColor(R.color.thumb_idle)) }
-        thumb.background = thumbBg
-        fun grabStyle(on: Boolean) {
-            thumbBg.setColor(getColor(if (on) R.color.accent else R.color.thumb_idle))
-            thumb.pivotX = thumb.width.toFloat()
-            thumb.animate().scaleX(if (on) 1.8f else 1f).setDuration(if (prefs.calmMode) 0L else 120L).start()
-        }
-        var grab = 0f; var dragging = false
-        track.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    val top = thumb.translationY
-                    if (thumb.visibility == View.VISIBLE && e.y >= top - 28 * density && e.y <= top + thumb.height + 28 * density) {
-                        dragging = true; grab = e.y - top; grabStyle(true)
-                        applyAuto(false); pageAnim?.cancel()
-                        track.parent.requestDisallowInterceptTouchEvent(true)
-                        true
-                    } else false
-                }
-                MotionEvent.ACTION_MOVE -> if (dragging) {
-                    val range = web.contentHeight * density - web.height
-                    val avail = (track.height - thumb.height).coerceAtLeast(1)
-                    val r = ((e.y - grab) / avail).coerceIn(0f, 1f)
-                    if (range > 0) web.scrollTo(0, (r * range).toInt())
-                    updateThumb(); true
-                } else false
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { val was = dragging; dragging = false; if (was) grabStyle(false); was }
-                else -> dragging
-            }
-        }
-        val tick = object : Runnable {
-            override fun run() {
-                if (isFinishing || isDestroyed) return
-                try {
-                    if (prefs.calmMode && ++calmSeconds >= 1200) {
-                        calmSeconds = 0
-                        Toast.makeText(this@MainActivity, "20분 지남 · 잠깐 쉬기", Toast.LENGTH_LONG).show()
-                    }
-                    updateThumb()
-                    updateBottomState()
-                    checkTitle()
-                    if (++analyzeTick % 3 == 0) scheduleAnalysis()
-                } catch (_: Exception) {
-                }
-                track.postDelayed(this, 1000)
-            }
-        }
-        tickRunnable = tick
-        track.postDelayed(tick, 1000)
-    }
-
-    internal fun updateThumb() {
-        val range = web.contentHeight * density - web.height
-        if (range <= 0) { thumb.visibility = View.GONE; return }
-        thumb.visibility = View.VISIBLE
-        val avail = (track.height - thumb.height).coerceAtLeast(0)
-        thumb.translationY = (web.scrollY / range).coerceIn(0f, 1f) * avail
-    }
-
-    internal val saveRun = Runnable { savePosNow() }
-    internal var lastScrollWork = 0L
-    internal fun onScrolled() {
-        if (System.currentTimeMillis() < quietUntil && !userScrolling()) { updateThumb(); return }
-        val now = SystemClock.uptimeMillis()
-        if (now - lastScrollWork < 33) return
-        lastScrollWork = now
-        flowTick()
-        updateThumb()
-        updateBottomState()
-        if (prefs.snapImg) { pageHandler.removeCallbacks(analyzeRun); pageHandler.postDelayed(analyzeRun, 500) }
-        if (saving && curKey != null) { pageHandler.removeCallbacks(saveRun); pageHandler.postDelayed(saveRun, 800) }
-    }
-
-    internal fun updateBottomState() {
-        val b = atBottom()
-        if (b != atBottomShown) {
-            atBottomShown = b
-            nextBtn.visibility = if (b) View.VISIBLE else View.GONE
-            if (b && auto && prefs.autoNext) {
-                applyAuto(false); armResume()
-                pageHandler.postDelayed({ if (resumeAuto) goNext() }, 1200)
-            }
-        }
-    }
-
-    // ---- 다음화 ----
-    internal var lastNextAt = 0L
-    internal fun goNext() {
-        if (System.currentTimeMillis() - lastNextAt < 3000) return
-        lastNextAt = System.currentTimeMillis()
-        nextBtn.visibility = View.GONE
-        web.evaluateJavascript("window.__cvNext?window.__cvNext(true):''") { r ->
-            if (r == null || r == "\"\"" || r == "null") {
-                resumeAuto = false
-                Toast.makeText(this, "다음화 없음", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    // ---- 페이지 스크롤 & 경계 멈춤 ----
-    internal var animTargetY = 0
-    internal var maskOn = false
-    internal var calmSeconds = 0
-    internal var snapInfo: SnapEngine.Parsed? = null
-    internal var snapInfoAt = 0L
-    internal var analyzeTick = 0
-    internal val analyzeRun = Runnable { scheduleAnalysis() }
-    internal val rescan = Runnable { analyzer.clear(); scheduleAnalysis() }
-
-    internal fun pageScroll(dir: Int, onDecided: ((Float, Int) -> Unit)? = null) {
-        val finalFull = if (buttons.editMode) bars.full else dir > 0
-        val finalH = bars.visibleH(finalFull)
-        bars.setFull(dir > 0)
-        if (dir > 0 && prefs.autoNext && atBottom()) { goNext(); return }
-        val dist = (finalH * (if (prefs.two) prefs.pageRatio2 else prefs.pageRatio) / 100f).toInt() * dir
-        if (!prefs.snapImg) { animateScroll(dist); onDecided?.invoke(1f, prefs.smoothMs); return }
-        val info = snapInfo
-        if (info == null || System.currentTimeMillis() - snapInfoAt > 6000) {
-            animateScroll(dist); onDecided?.invoke(1f, prefs.smoothMs); scheduleAnalysis(); return
-        }
-        val curPx = if (pageAnim?.isRunning == true) animTargetY else web.scrollY
-        val d = SnapEngine.computeSnap(info, analyzer, prefs, curPx, dist, finalH, 0, density)
-        val ms = if (d == null || dist == 0) prefs.smoothMs
-        else (prefs.smoothMs * abs(d).toFloat() / abs(dist)).toInt().coerceIn(minOf(prefs.smoothMs, 120), prefs.smoothMs * 8)
-        animateScroll(d ?: dist, ms)
-        onDecided?.invoke(if (d == null || dist == 0) 1f else (abs(d).toFloat() / abs(dist)).coerceIn(0f, 1f), ms)
-    }
-
-    internal fun setMask(on: Boolean) {
-        maskOn = on
-        findViewById<View>(R.id.refDot).visibility = if (on) View.VISIBLE else View.GONE
-        listOf(R.id.maskTop, R.id.maskBottom).forEach {
-            findViewById<View>(it).animate().alpha(if (on) 1f else 0f).setDuration(if (on) 150L else 400L).start()
-        }
-    }
-
-    internal val hideMask = Runnable { setMask(false) }
-    internal fun flowTick() {
-        if (!prefs.calmMode) return
-        if (!maskOn) setMask(true)
-        appHandler.removeCallbacks(hideMask)
-        appHandler.postDelayed(hideMask, 350)
-    }
-
-    internal fun animateScroll(dist: Int, ms: Int = prefs.smoothMs) {
-        pageAnim?.cancel()
-        animTargetY = web.scrollY + dist
-        if (ms == 0) { web.scrollBy(0, dist); return }
-        var done = 0
-        pageAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ms.toLong()
-            interpolator = if (prefs.calmMode) PathInterpolator(0.37f, 0f, 0.63f, 1f) else AccelerateDecelerateInterpolator()
-            addUpdateListener {
-                val target = (it.animatedValue as Float * dist).toInt()
-                web.scrollBy(0, target - done)
-                done = target
-            }
-            start()
-        }
-    }
-
-    internal fun scheduleAnalysis() {
-        if (!prefs.snapImg || web.progress < 100) return
-        web.evaluateJavascript("window.__cvImgs?window.__cvImgs():''") { r ->
-            val p = SnapEngine.parseImgs(r) ?: return@evaluateJavascript
-            snapInfo = p; snapInfoAt = System.currentTimeMillis()
-            val h = web.height / density; val cur = web.scrollY / density
-            val vis = if (prefs.two) 2 * h else h
-            val d = minOf(h * (if (prefs.two) prefs.pageRatio2 else prefs.pageRatio) / 100f, 3f * h)
-            val lo = cur - 0.5f * h; val hi = cur + vis + d + 0.5f * h
-            p.imgs.filter { it.t + it.h >= lo && it.t <= hi && it.src.startsWith("http") }
-                .sortedBy { abs(it.t - cur) }
-                .forEach { analyzer.enqueue(it.src, web.url ?: "", prefs.colorTol, prefs.blackL, prefs.blackW) }
-        }
-    }
-
-    // ---- 자동 스크롤 ----
-    internal val frame = object : Choreographer.FrameCallback {
-        var last = 0L; var acc = 0f; var t0 = 0L
-        override fun doFrame(t: Long) {
-            if (!auto) return
-            if (t0 == 0L) t0 = t
-            if (last != 0L) {
-                val ramp = if (prefs.calmMode) minOf(1f, (t - t0) / 1.5e9f) else 1f
-                acc += prefs.autoSpeed * ramp * (t - last) / 1e9f
-                val d = acc.toInt()
-                if (d != 0) { web.scrollBy(0, d); acc -= d }
-            }
-            last = t
-            Choreographer.getInstance().postFrameCallback(this)
-        }
-    }
-
-    internal val pageAutoRun = object : Runnable {
-        override fun run() {
-            if (!auto) return
-            if (atBottom()) {
-                applyAuto(false)
-                if (prefs.autoNext) { armResume(); goNext() }
-                return
-            }
-            pageScroll(1) { ratio, ms ->
-                val maxW = prefs.autoWait * 100L
-                val minW = minOf(prefs.autoWaitMin * 100L, maxW)
-                val wait = if (prefs.autoWaitScale) minW + (maxW - minW) * ratio else maxW.toFloat()
-                if (auto && prefs.autoPageMode) {
-                    pageHandler.removeCallbacks(this)
-                    pageHandler.postDelayed(this, wait.toLong() + ms)
-                }
-            }
-        }
-    }
-
-    internal fun applyAuto(v: Boolean) {
-        if (auto == v) return
-        auto = v
-        autoBtn.text = if (v) "stop" else "auto"
-        applyCalm()
-        if (v) {
-            pageAnim?.cancel()
-            if (prefs.autoPageMode) pageHandler.post(pageAutoRun)
-            else { frame.last = 0L; frame.acc = 0f; frame.t0 = 0L; Choreographer.getInstance().postFrameCallback(frame) }
-        } else {
-            Choreographer.getInstance().removeFrameCallback(frame)
-            pageHandler.removeCallbacks(pageAutoRun)
-        }
-    }
-
-    // ---- 웹툰 기록 / 이어보기 ----
-    internal var curKey: String? = null
-    internal var saving = false
-    internal var lastTitle = ""
-    internal var titleStable = 0
-    internal var titleFresh = true
-
-    internal val hideNotice = Runnable {
-        val v = findViewById<View>(R.id.noticeView)
-        if (prefs.calmMode) v.visibility = View.GONE
-        else v.animate().alpha(0f).translationY(12 * density).setDuration(180).withEndAction { v.visibility = View.GONE }.start()
-    }
-
-    internal fun showNotice(title: String, sub: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
-        val v = findViewById<View>(R.id.noticeView)
-        findViewById<TextView>(R.id.noticeTitle).text = title
-        findViewById<TextView>(R.id.noticeSub).apply { text = sub ?: ""; visibility = if (sub.isNullOrEmpty()) View.GONE else View.VISIBLE }
-        findViewById<TextView>(R.id.noticeAction).apply {
-            if (action == null) { visibility = View.GONE; setOnClickListener(null) }
-            else {
-                text = action; visibility = View.VISIBLE
-                setOnClickListener { appHandler.removeCallbacks(hideNotice); v.visibility = View.GONE; onAction?.invoke() }
-            }
-        }
-        v.animate().cancel()
-        v.visibility = View.VISIBLE
-        if (prefs.calmMode) { v.alpha = 1f; v.translationY = 0f }
-        else { v.alpha = 0f; v.translationY = 12 * density; v.animate().alpha(1f).translationY(0f).setDuration(220).start() }
-        appHandler.removeCallbacks(hideNotice)
-        appHandler.postDelayed(hideNotice, 7000)
-    }
-
-    internal fun showSeriesNotice(key: String, seriesList: List<ViewerStore.Series>) {
-        if (curKey != key) return
-        val here = ViewerStore.cleanUrl(web.url) ?: return
-        val sr = seriesList.firstOrNull { ViewerStore.baseOf(it).isNotEmpty() && ViewerStore.baseOf(it) == here } ?: return
-        val lastUrl = sr.url
-        showNotice(
-            sr.name,
-            "${sr.last}화까지 봄" + if (sr.max > sr.last) " · 최대 ${sr.max}화" else "",
-            if (lastUrl.isNotEmpty() && ViewerStore.cleanUrl(lastUrl) != here) "이어보기" else null
-        ) { urlBar.go(lastUrl) }
-    }
-
-    internal fun checkTitle() {
-        val url = web.url
-        if (url.isNullOrEmpty() || url == "about:blank" || !titleFresh) return
-        val title = web.title ?: ""
-        if (title == lastTitle) titleStable++ else { lastTitle = title; titleStable = 0 }
-        var parsed = ViewerStore.parseTitle(title)
-        val seriesList = store.loadSeries()
-        val cleanHere = ViewerStore.cleanUrl(url)
-        if (parsed != null && seriesList.any { ViewerStore.baseOf(it).isNotEmpty() && ViewerStore.baseOf(it) == cleanHere }) {
-            parsed = null
-        }
-        if (parsed != null) {
-            val par = ViewerStore.parentUrl(url)
-            seriesList.firstOrNull { par != null && it.base == par }?.let { parsed = it.name to parsed!!.second }
-        }
-        val pr = parsed
-        if (pr == null && (web.progress < 100 || titleStable < 2)) return
-        val key = if (pr != null) ViewerStore.norm(pr.first) + "|" + pr.second else "u|" + url.substringBefore('#')
-        if (key == curKey) return
-        curKey = key; saving = false
-        if (resumeAuto) { resumeAuto = false; pageHandler.postDelayed({ applyAuto(true) }, prefs.nextWait * 100L) }
-        if (pr != null) {
-            val (name, ep) = pr
-            val normKey = ViewerStore.norm(name)
-            val sr = seriesList.firstOrNull { it.key == normKey }
-                ?: ViewerStore.Series(name, normKey, ep, ep, mutableSetOf(), "", 0L).also { seriesList.add(it) }
-            ViewerStore.parentUrl(web.url)?.let { sr.base = it }
-            sr.name = name; sr.last = ep; sr.max = maxOf(sr.max, ep); sr.eps.add(ep)
-            sr.url = web.url ?: sr.url; sr.time = System.currentTimeMillis()
-            store.saveSeries(seriesList)
-        } else {
-            showSeriesNotice(key, seriesList)
-        }
-        saving = true
-    }
-
-    internal fun savePosNow(sync: Boolean = false) {
-        val k = curKey ?: return
-        if (!saving || web.scrollY <= 0) return
-        val y = web.scrollY
-        val h = (web.contentHeight * density).coerceAtLeast(1f)
-        store.savePos(ViewerStore.Pos(k, y, y / h, expanded, prefs.two, prefs.getImgScale(expanded)), sync)
-    }
 
     // ---- 시트 열기 ----
     internal fun sheetWidth() = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
@@ -891,9 +520,9 @@ class MainActivity : Activity() {
                 expanded = expanded,
                 onScaleChanged = { applyScale() },
                 onKeepOnChanged = { applyKeepOn() },
-                onCalmChanged = { applyCalm() },
-                onSnapEnabled = { scheduleAnalysis() },
-                onColorTolChanged = { appHandler.removeCallbacks(rescan); appHandler.postDelayed(rescan, 700) },
+                onCalmChanged = { reader.applyCalm() },
+                onSnapEnabled = { reader.scheduleAnalysis() },
+                onColorTolChanged = { appHandler.removeCallbacks(reader.rescan); appHandler.postDelayed(reader.rescan, 700) },
                 onOpenRegionEditor = {
                     regionEditor.show(findViewById(R.id.root), web, bars.insetL, bars.insetR, if (bars.full) 0 else bars.navInset)
                 },

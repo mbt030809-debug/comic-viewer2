@@ -62,7 +62,7 @@ class FloatButtons(private val a: MainActivity) {
         btns().forEach { v ->
             var offX = 0f; var offY = 0f; var downX = 0f; var downY = 0f
             var held = false; var cancelled = false
-            val holdStart = Runnable { held = true; v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); a.startHold() }
+            val holdStart = Runnable { held = true; v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); a.reader.startHold() }
             v.setOnTouchListener { view, e ->
                 if (editMode) {
                     when (e.actionMasked) {
@@ -90,7 +90,7 @@ class FloatButtons(private val a: MainActivity) {
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             a.appHandler.removeCallbacks(holdStart)
-                            if (held) { a.stopHold(); held = false }
+                            if (held) { a.reader.stopHold(); held = false }
                             else if (e.actionMasked == MotionEvent.ACTION_UP && !cancelled) view.performClick()
                         }
                     }

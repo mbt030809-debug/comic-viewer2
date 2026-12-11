@@ -205,7 +205,7 @@ class Bars(private val a: MainActivity) {
                     downRawX = e.rawX; downRawY = e.rawY; lastRawY = e.rawY; lastDy = 0f
                     draggingBar = false; barMoved = false
                     barH = menuHeightPx(applyPadding = !full).coerceAtLeast(1).toFloat()
-                    a.touching = true; a.resumeAuto = false; a.pageAnim?.cancel(); if (a.auto) a.applyAuto(false)
+                    a.reader.touching = true; a.reader.resumeAuto = false; a.reader.pageAnim?.cancel(); if (a.reader.auto) a.reader.applyAuto(false)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     vt?.addMovement(rawEv)
@@ -239,7 +239,7 @@ class Bars(private val a: MainActivity) {
                     vt?.addMovement(rawEv)
                     val vy = vt?.let { it.computeCurrentVelocity(1000, maxFling); it.yVelocity } ?: 0f
                     vt?.recycle(); vt = null
-                    a.touching = false; a.touchEndAt = System.currentTimeMillis()
+                    a.reader.touching = false; a.reader.touchEndAt = System.currentTimeMillis()
                     if (draggingBar) {
                         draggingBar = false
                         val open = when {

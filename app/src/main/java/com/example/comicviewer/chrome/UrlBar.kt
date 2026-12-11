@@ -92,7 +92,7 @@ class UrlBar(private val a: MainActivity) {
     }
 
     fun go(raw: String) {
-        a.resumeAuto = false
+        a.reader.resumeAuto = false
         input.dismissDropDown()
         input.clearFocus()
         var u = raw.trim(); if (u.isEmpty()) return

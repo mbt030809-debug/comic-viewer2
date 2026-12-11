@@ -61,14 +61,14 @@ class TabBar(private val a: MainActivity) {
     }
 
     private fun switchTo(id: Long) {
-        a.savePosNow(sync = true)
+        a.history.savePosNow(sync = true)
         val t = a.tabStore.select(id) ?: return
         render()
         a.urlBar.go(t.url)
     }
 
     fun add() {
-        a.savePosNow(sync = true)
+        a.history.savePosNow(sync = true)
         val t = a.tabStore.add()
         render()
         a.urlBar.go(t.url)
