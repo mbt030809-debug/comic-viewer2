@@ -246,15 +246,21 @@ object BypassProxy {
     }
 
     /** 여러 IP를 250ms 간격으로 동시에 시도해 먼저 붙는 쪽을 쓴다(Happy Eyeballs). */
-    private fun connect(host: String, port: Int): Socket = try {
-        connectTo(resolve(host), port)
-    } catch (e: Exception) {
-        if (dnsCache.remove(host.trim('[', ']')) == null) throw e
-        connectTo(resolve(host), port) // 저장된 IP가 바뀐 경우 새로 조회해 한 번 더
+    private fun connect(host: String, port: Int): Socket {
+        val h = host.trim('[', ']')
+        val old = dnsCache[h]
+        val stale = old != null && old.second < now
+        return try {
+            connectTo(resolve(host), port, if (stale) 2500 else 8000) // 만료된(저장된) IP는 짧게만 기다림
+        } catch (e: Exception) {
+            if (old == null) throw e
+            dnsCache.remove(h, old) // 그 사이 새로 조회된 값이 있으면 그대로 쓴다
+            connectTo(resolve(host), port, 8000) // 저장된 IP가 바뀐 경우 새로 조회해 한 번 더
+        }
     }
 
-    private fun connectTo(ips: List<InetAddress>, port: Int): Socket {
-        if (ips.size == 1) return Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ips[0], port), 8000) }
+    private fun connectTo(ips: List<InetAddress>, port: Int, timeout: Int): Socket {
+        if (ips.size == 1) return Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ips[0], port), timeout) }
         val won = java.util.concurrent.atomic.AtomicBoolean(false)
         val cs = ExecutorCompletionService<Socket>(pool)
         val list = ips.take(3)
@@ -262,7 +268,7 @@ object BypassProxy {
             cs.submit(Callable {
                 if (i > 0) Thread.sleep(250L * i)
                 if (won.get()) throw java.io.IOException("skip")
-                val s = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ip, port), 8000) }
+                val s = Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ip, port), timeout) }
                 if (!won.compareAndSet(false, true)) { s.close(); throw java.io.IOException("late") }
                 s
             })
