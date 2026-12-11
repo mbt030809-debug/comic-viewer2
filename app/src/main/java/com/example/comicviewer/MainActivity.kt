@@ -321,9 +321,16 @@ class MainActivity : Activity() {
                 if (!r.isForMainFrame && adStore.isBlocked(r.url?.toString())) {
                     return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
-                // 이 페이지 첫 스트림 주소(HLS/DASH)를 기억해 전체화면 때 앱 플레이어로 재생
-                if (streamUrl == null) r.url?.path?.lowercase()?.let {
-                    if (it.endsWith(".m3u8") || it.endsWith(".mpd")) { streamHeaders = r.requestHeaders ?: emptyMap(); streamUrl = r.url.toString() }
+                // 가장 최근 영상의 스트림 주소(HLS/DASH)를 기억해 전체화면 때 앱 플레이어로 재생.
+                // 같은 폴더(또는 하위 폴더)의 주소는 그 영상의 화질별 목록이라 처음(마스터) 주소를 유지한다.
+                r.url?.path?.lowercase()?.let {
+                    if (it.endsWith(".m3u8") || it.endsWith(".mpd")) {
+                        val u = r.url.toString()
+                        val cur = streamUrl
+                        if (cur == null || !u.startsWith(cur.substringBefore('?').substringBeforeLast('/') + "/")) {
+                            streamHeaders = r.requestHeaders ?: emptyMap(); streamUrl = u
+                        }
+                    }
                 }
                 return null
             }
