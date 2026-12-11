@@ -72,6 +72,19 @@ try{new MutationObserver(function(){soon(400)}).observe(document.documentElement
 tick();
 })()"""
 
+    /**
+     * 탭 없이 소리 켜고 시작하는 영상(광고 등)은 음소거. 최근 3초 안에 탭했거나 앱이 재생시킨 경우(__cvTap)는 그대로.
+     * 미디어 이벤트는 버블링되지 않아 document 캡처 단계에서 받는다.
+     */
+    const val AUTOPLAY_MUTE = """(function(){
+if(window.__cvMute)return;window.__cvMute=1;
+function tap(){window.__cvTap=Date.now()}
+['click','keydown'].forEach(function(t){window.addEventListener(t,tap,true)}); // 스크롤 터치는 제외
+function chk(v){if(v&&v.tagName=='VIDEO'&&!v.muted&&!(Date.now()-(window.__cvTap||0)<3000))v.muted=true}
+document.addEventListener('play',function(e){chk(e.target)},true);
+[].forEach.call(document.querySelectorAll('video'),function(v){if(!v.paused)chk(v)});
+})()"""
+
     /** 본문 영상(화면 너비 절반 이상)을 탭 전에 미리 버퍼링. 페이지 로드가 끝난 뒤 실행해 첫 화면 이미지와 다투지 않게 한다 */
     const val VIDEO_PRELOAD = """(function(){
 if(window.__cvPre)return;window.__cvPre=1;
@@ -82,6 +95,7 @@ run();setTimeout(run,2000);setTimeout(run,5000);
 
     /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
     const val VIDEO_PLAY = """(function(){
+window.__cvTap=Date.now();
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;
 var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
 if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
@@ -115,7 +129,7 @@ if(v)v.pause();
     fun videoResume(t: Double, play: Boolean) = """(function(){
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;
 var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
-if(!v)return;v.currentTime=$t;
+if(!v)return;v.currentTime=$t;window.__cvTap=Date.now();
 if($play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
 

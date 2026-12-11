@@ -292,6 +292,7 @@ class MainActivity : Activity() {
                 if (p >= 20 && !earlyAdInjected) {
                     earlyAdInjected = true
                     v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                    v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
                 }
             }
             override fun onShowCustomView(view: View, cb: CustomViewCallback) {
@@ -346,6 +347,7 @@ class MainActivity : Activity() {
             override fun onPageCommitVisible(v: WebView, u: String) {
                 earlyAdInjected = true
                 v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
                 if (!prefs.two) injectAdRules()
@@ -381,6 +383,7 @@ class MainActivity : Activity() {
                 syncUrl(u)
                 if (tabStore.updateActive(url = u, title = v.title)) renderTabs()
                 injectScript()
+                v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PRELOAD, null)
