@@ -12,7 +12,9 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * 영상 전체화면 컨테이너.
+ * [영상 계층 3: 화면 층] 영상 전체화면 컨테이너. 층 순서는 고정이고 이 클래스만 바꾼다:
+ *   검은 바탕 → 웹 전체화면 화면([setWeb]) → 앱 플레이어 화면([setNative], 검은 바탕으로 웹 화면을 완전히 덮음) → 컨트롤(칩·안내 글자)
+ * 그래서 앱 플레이어 재생 중에는 웹 화면(옆 영상 등)이 절대 비쳐 보이지 않는다.
  * - 가로 스와이프: 탐색(±초, 속도는 [seekSec]로 조절)
  * - 세로 스와이프: 왼쪽 절반 = 화면 밝기, 오른쪽 절반 = 음량
  * - 상단 칩: 화면 맞춤(가로/세로/전체) · 탐색 속도 순환
@@ -63,7 +65,25 @@ class VideoLayer(
         addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
     }
 
+    private var webView: android.view.View? = null
+    private var nativeView: android.view.View? = null
+
+    /** 웹이 전체화면으로 넘긴 화면(맨 아래 층) */
+    fun setWeb(v: android.view.View) {
+        webView?.let { removeView(it) }
+        webView = v
+        addView(v, 0, LayoutParams(-1, -1))
+    }
+
+    /** 앱 플레이어 화면(웹 화면 바로 위 층). null이면 걷어냄 */
+    fun setNative(v: android.view.View?) {
+        nativeView?.let { removeView(it) }
+        nativeView = v
+        if (v != null) addView(v, if (webView != null) 1 else 0, LayoutParams(-1, -1))
+    }
+
     init {
+        setBackgroundColor(Color.BLACK)
         addView(label, LayoutParams(-2, -2, Gravity.CENTER))
         addView(row, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (12 * d).toInt(); rightMargin = (12 * d).toInt() })
         refreshChips()

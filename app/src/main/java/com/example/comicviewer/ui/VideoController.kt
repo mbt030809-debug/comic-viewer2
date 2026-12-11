@@ -1,0 +1,189 @@
+package com.example.comicviewer.ui
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.widget.Toast
+import com.example.comicviewer.data.AppPrefs
+import com.example.comicviewer.domain.StreamCatcher
+import com.example.comicviewer.domain.WebScripts
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/**
+ * [영상 계층 2: 영상 관리] 전체화면 영상의 유일한 주인.
+ * - 화면 층([VideoLayer])은 한 번에 하나만 만들고, 앱 플레이어([NativePlayer])도 한 번에 하나만 둔다
+ * - 앱 플레이어가 재생하는 동안 웹의 모든 영상(iframe 포함)은 멈추고 다시 재생되지 못하게 잡아 둔다
+ * - 주소는 [StreamCatcher](계층 1)에서, 웹 영상 조작은 [WebScripts](계층 4)로만 한다
+ * MainActivity는 웹뷰 이벤트를 넘기고 시스템 바만 [onBars]로 맡는다.
+ */
+class VideoController(
+    private val act: Activity,
+    private val web: WebView,
+    private val prefs: AppPrefs,
+    private val catcher: StreamCatcher,
+    /** true = 전체화면 영상 시작(바 숨김), false = 원래 화면 상태로 복원 */
+    private val onBars: (Boolean) -> Unit
+) {
+    private val h = Handler(Looper.getMainLooper())
+    private var layer: VideoLayer? = null
+    private var webView: View? = null
+    private var cb: WebChromeClient.CustomViewCallback? = null
+    private var native: NativePlayer? = null
+    private var prevOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var shownAt = 0L
+    private var retried = false
+    private var reentering = false
+    private val restoreRun = Runnable { reentering = false; retried = false; restoreScreen() }
+
+    val isShowing get() = webView != null
+
+    private fun orientation() = when (prefs.videoOrient) {
+        0 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    fun reorient() { if (isShowing) act.requestedOrientation = orientation() }
+
+    /** 웹이 전체화면을 요청함(onShowCustomView) */
+    fun show(view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (isShowing) { callback.onCustomViewHidden(); return } // 두 번째 전체화면은 받지 않음
+        h.removeCallbacks(restoreRun)
+        webView = view; cb = callback
+        shownAt = SystemClock.uptimeMillis()
+        if (!reentering) { prevOrientation = act.requestedOrientation; retried = false }
+        reentering = false
+        act.requestedOrientation = orientation()
+        view.setBackgroundColor(android.graphics.Color.BLACK)
+        (view.parent as? ViewGroup)?.removeView(view)
+        val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
+            { sec -> seek(sec) },
+            { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(WebScripts.videoFit(m), null) },
+            { sp -> prefs.videoSeekSec = sp })
+        l.setWeb(view)
+        layer = l
+        (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
+        onBars(true)
+        for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
+        h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(WebScripts.VIDEO_PLAY, null) }, 250)
+        startNative(l)
+    }
+
+    /** 페이지에서 고른(또는 가장 큰) 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달) */
+    fun requestFullscreen() {
+        web.evaluateJavascript(WebScripts.VIDEO_PICK + ";window.__cvWantFs=1;") {
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
+            val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)
+            web.dispatchTouchEvent(down); web.dispatchTouchEvent(up)
+            down.recycle(); up.recycle()
+        }
+    }
+
+    fun seek(sec: Int) {
+        native?.let { it.seekBy(sec); return }
+        web.evaluateJavascript(WebScripts.videoSeek(sec), null)
+    }
+
+    fun pause() { native?.player?.pause() }
+
+    /** 전체화면 종료. 회전 직후 반응형 사이트가 <video>를 갈아끼워 닫힌 경우 가로 유지 후 1회 재진입 */
+    fun exit(fromWeb: Boolean = false): Boolean {
+        if (!isShowing && !reentering) return false
+        stopNative(resumeWeb = true)
+        h.removeCallbacksAndMessages(null)
+        layer?.let { it.removeAllViews(); (act.window.decorView as ViewGroup).removeView(it) }
+        layer = null
+        webView = null
+        cb?.onCustomViewHidden(); cb = null
+        val quickDrop = fromWeb && !retried && SystemClock.uptimeMillis() - shownAt < 1500 && act.requestedOrientation != prevOrientation
+        if (quickDrop) {
+            retried = true; reentering = true
+            h.postDelayed({ if (reentering && !isShowing) requestFullscreen() }, 180)
+            h.postDelayed(restoreRun, 1000)
+            return true
+        }
+        reentering = false; retried = false
+        restoreScreen()
+        return true
+    }
+
+    private fun restoreScreen() {
+        act.window.attributes = act.window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        act.requestedOrientation = prevOrientation
+        onBars(false)
+    }
+
+    /** 앱 플레이어로 이어 재생. 후보 주소(영상의 실제 주소, 수집된 목록)를 차례로 시도하고 모두 실패하면 웹 플레이어 */
+    private fun startNative(l: VideoLayer) {
+        web.evaluateJavascript(WebScripts.VIDEO_INFO) { r ->
+            if (layer !== l || native != null) return@evaluateJavascript
+            val o = runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull()
+            val src = o?.optString("s").orEmpty()
+            val t = o?.optDouble("t", 0.0) ?: catcher.lastTime // 영상이 iframe 안이면 수집기가 알려 준 위치
+            val cands = ArrayList<StreamCatcher.Stream>()
+            if (src.startsWith("http")) cands += StreamCatcher.Stream(src, "file", catcher.headersFor(src) ?: mapOf("Referer" to (web.url ?: "")))
+            catcher.stream?.let { s ->
+                // blob(MSE) 영상이면 목록(HLS/DASH)만 후보. 다른 영상의 mp4 주소를 잘못 틀지 않게
+                if (s.url != src && !(src.startsWith("blob:") && s.kind == "file")) cands += s
+            }
+            if (cands.isEmpty()) {
+                if (catcher.drm || src.startsWith("blob:"))
+                    Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "이 사이트는 영상 주소를 숨겨서 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            play(l, cands, 0, (t * 1000).toLong())
+        }
+    }
+
+    private fun play(l: VideoLayer, cands: List<StreamCatcher.Stream>, i: Int, startMs: Long) {
+        val s = cands[i]
+        var me: NativePlayer? = null
+        val p = NativePlayer(act, s.url, s.kind, s.headers, web.settings.userAgentString, startMs, prefs.videoMaxH, prefs.videoFit) {
+            h.post {
+                val cur = native ?: return@post
+                if (cur !== me || layer !== l) return@post
+                val pos = cur.player.currentPosition.let { if (it > 0) it else startMs }
+                if (i + 1 < cands.size) { dropNative(); play(l, cands, i + 1, pos); return@post }
+                stopNative(resumeWeb = true)
+                Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "앱 플레이어가 이 영상을 열지 못해 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
+            }
+        }
+        me = p
+        native = p
+        l.setNative(p.view)
+        l.onTap = { native?.toggle() }
+        l.removeQuality()
+        l.addQuality(prefs.videoMaxH) { hh -> prefs.videoMaxH = hh; native?.setMaxHeight(hh) }
+        // 웹 영상은 모든 프레임에서 멈추고, 앱 플레이어를 닫을 때까지 다시 재생되지 못하게 잡아 둔다
+        web.evaluateJavascript(WebScripts.FRAMES_PAUSE, null)
+        web.evaluateJavascript(WebScripts.VIDEO_PAUSE, null)
+    }
+
+    /** 앱 플레이어만 걷어냄(웹 영상은 잡아 둔 채) */
+    private fun dropNative() {
+        val p = native ?: return
+        native = null
+        layer?.let { it.setNative(null); it.onTap = null; it.removeQuality() }
+        p.release()
+    }
+
+    private fun stopNative(resumeWeb: Boolean) {
+        val p = native ?: return
+        val pos = p.positionSec; val playing = p.playing
+        dropNative()
+        if (resumeWeb) {
+            web.evaluateJavascript(WebScripts.framesResume(pos, playing), null)
+            web.evaluateJavascript(WebScripts.videoResume(pos, playing), null)
+        }
+    }
+}

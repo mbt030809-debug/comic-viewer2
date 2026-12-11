@@ -7,7 +7,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -45,10 +44,10 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.CookieManager
+import com.example.comicviewer.domain.StreamCatcher
+import com.example.comicviewer.ui.VideoController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import org.json.JSONObject
-import org.json.JSONTokener
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -78,10 +77,8 @@ import com.example.comicviewer.domain.BypassProxy
 import com.example.comicviewer.domain.SnapEngine
 import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
-import com.example.comicviewer.ui.NativePlayer
 import com.example.comicviewer.ui.RegionEditor
 import com.example.comicviewer.ui.Sheets
-import com.example.comicviewer.ui.VideoLayer
 import com.example.comicviewer.ui.col
 import com.example.comicviewer.ui.dp
 import java.io.ByteArrayInputStream
@@ -163,6 +160,7 @@ class MainActivity : Activity() {
         }
 
         web = findViewById(R.id.web)
+        video = VideoController(this, web, prefs, catcher) { on -> applySystemBars(if (on) true else full) }
         urlInput = findViewById(R.id.urlInput)
         setupUrlSuggest()
         urlInput.setOnFocusChangeListener { _, has ->
@@ -272,17 +270,14 @@ class MainActivity : Activity() {
             }
             /** 영상 주소 수집기(MEDIA_HOOK) 알림: kind = hls / dash / file / drm */
             @JavascriptInterface
-            fun mediaFound(url: String, kind: String, frame: String) {
-                if (kind == "drm") { drmSeen = true; return }
-                noteStream(url, kind, synchronized(reqHeaders) { reqHeaders[url] } ?: mapOf("Referer" to frame))
-            }
+            fun mediaFound(url: String, kind: String, frame: String) = catcher.onFound(url, kind, frame)
             @JavascriptInterface
-            fun videoTime(t: Double) { lastVideoTime = t }
+            fun videoTime(t: Double) { catcher.lastTime = t }
             @JavascriptInterface
             fun videoPicked(on: Boolean) { runOnUiThread { videoPicked = on; applyEditVisual() } }
             @JavascriptInterface
             fun toggleMenu() {
-                runOnUiThread { if (videoView == null && System.currentTimeMillis() > fullLockUntil) setFull(!full) }
+                runOnUiThread { if (!video.isShowing && System.currentTimeMillis() > fullLockUntil) setFull(!full) }
             }
             @JavascriptInterface
             fun videoResult(ok: Boolean) {
@@ -307,32 +302,8 @@ class MainActivity : Activity() {
                     v.evaluateJavascript(WebScripts.AUTOPLAY_MUTE, null)
                 }
             }
-            override fun onShowCustomView(view: View, cb: CustomViewCallback) {
-                if (videoView != null) { cb.onCustomViewHidden(); return }
-                appHandler.removeCallbacks(videoRestoreRun)
-                videoView = view; videoCb = cb
-                videoShownAt = SystemClock.uptimeMillis()
-                if (!videoReentering) {
-                    prevOrientation = requestedOrientation
-                    videoRetried = false
-                }
-                videoReentering = false
-                requestedOrientation = videoOrientation()
-                view.setBackgroundColor(Color.BLACK)
-                (view.parent as? ViewGroup)?.removeView(view)
-                val layer = VideoLayer(this@MainActivity, prefs.videoSeekSec, prefs.videoFit,
-                    { sec -> seekVideo(sec) },
-                    { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(WebScripts.videoFit(m), null) },
-                    { sp -> prefs.videoSeekSec = sp })
-                for (t in longArrayOf(400, 1200, 2500)) pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
-                pageHandler.postDelayed({ if (videoLayer === layer && native == null) web.evaluateJavascript(WebScripts.VIDEO_PLAY, null) }, 250)
-                layer.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
-                videoLayer = layer
-                (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
-                applySystemBars(true)
-                startNative(layer)
-            }
-            override fun onHideCustomView() { exitVideo(fromWeb = true) }
+            override fun onShowCustomView(view: View, cb: CustomViewCallback) = video.show(view, cb)
+            override fun onHideCustomView() { video.exit(fromWeb = true) }
             override fun onReceivedTitle(v: WebView, t: String?) {
                 titleFresh = true
                 if (tabStore.updateActive(title = t)) renderTabs()
@@ -344,12 +315,7 @@ class MainActivity : Activity() {
                     return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 // 요청 헤더(Referer·Origin·토큰 등)를 기억해 두고 앱 플레이어가 같은 헤더로 받게 한다
-                val u = r.url.toString()
-                r.requestHeaders?.let { h -> synchronized(reqHeaders) { reqHeaders[u] = h } }
-                r.url?.path?.lowercase()?.let {
-                    if (it.endsWith(".m3u8")) noteStream(u, "hls", r.requestHeaders ?: emptyMap())
-                    else if (it.endsWith(".mpd")) noteStream(u, "dash", r.requestHeaders ?: emptyMap())
-                }
+                catcher.onRequest(r.url.toString(), r.url?.path, r.requestHeaders)
                 return null
             }
             override fun onPageCommitVisible(v: WebView, u: String) {
@@ -362,7 +328,7 @@ class MainActivity : Activity() {
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
-                streamUrl = null; streamKind = ""; drmSeen = false; lastVideoTime = 0.0
+                catcher.reset()
                 adBlockMode = false
                 videoPicked = false; applyEditVisual()
                 pageHandler.removeCallbacksAndMessages(null)
@@ -507,7 +473,7 @@ class MainActivity : Activity() {
         autoBtn.setOnClickListener { applyAuto(!auto) }
         nextBtn.setOnClickListener { goNext() }
         findViewById<View>(R.id.downBtn).setOnClickListener { pageScroll(1) }
-        findViewById<View>(R.id.videoBtn).setOnClickListener { enterVideoFullscreen() }
+        findViewById<View>(R.id.videoBtn).setOnClickListener { video.requestFullscreen() }
         findViewById<View>(R.id.topBtn).setOnClickListener { pageAnim?.cancel(); applyAuto(false); web.scrollTo(0, 0) }
         findViewById<View>(R.id.addTabBtn).setOnClickListener { addTab() }
     }
@@ -576,7 +542,7 @@ class MainActivity : Activity() {
     }
 
     private fun onWidthChanged() {
-        if (videoView != null) return
+        if (video.isShowing) return
         regionEditor.close()
         applyScale()
         if (prefs.foldAutoTwo) {
@@ -590,123 +556,11 @@ class MainActivity : Activity() {
         injectScript()
     }
 
-    private var videoView: View? = null
-    @Volatile private var streamUrl: String? = null
-    @Volatile private var streamKind = ""
-    @Volatile private var streamHeaders: Map<String, String> = emptyMap()
-    @Volatile private var drmSeen = false
-    @Volatile private var lastVideoTime = 0.0
-    private val reqHeaders = object : LinkedHashMap<String, Map<String, String>>(256, 0.75f, false) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Map<String, String>>?) = size > 400
-    }
-
-    /**
-     * 가장 최근 영상의 주소를 기억해 전체화면 때 앱 플레이어로 재생.
-     * 같은 폴더(또는 하위 폴더)의 목록은 그 영상의 화질별 목록이라 처음(마스터) 주소를 유지한다.
-     */
-    private fun noteStream(u: String, kind: String, headers: Map<String, String>) {
-        val cur = streamUrl
-        if (cur != null && kind != "file" && streamKind != "file" && u.startsWith(cur.substringBefore('?').substringBeforeLast('/') + "/")) return
-        streamHeaders = headers; streamKind = kind; streamUrl = u
-    }
-    private var native: NativePlayer? = null
-
-    /** 전체화면 영상을 앱 플레이어(ExoPlayer)로 이어 재생. 주소를 못 얻으면(blob 등) 웹 플레이어 그대로 */
-    private fun startNative(layer: VideoLayer) {
-        web.evaluateJavascript(WebScripts.VIDEO_INFO) { r ->
-            if (videoLayer !== layer || native != null) return@evaluateJavascript
-            val o = runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull() ?: return@evaluateJavascript
-            val src = o.optString("s")
-            val url = if (src.startsWith("http")) src else streamUrl ?: return@evaluateJavascript
-            val headers = if (url == streamUrl) streamHeaders else mapOf("Referer" to (web.url ?: ""))
-            val p = NativePlayer(this, url, headers, web.settings.userAgentString, (o.optDouble("t", 0.0) * 1000).toLong(),
-                prefs.videoMaxH, prefs.videoFit) {
-                appHandler.post { stopNative(resumeWeb = true) }
-                Toast.makeText(this, "앱 플레이어로 재생할 수 없어 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
-            }
-            native = p
-            layer.addView(p.view, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-            layer.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
-                if (r - l != orr - ol || b - t != ob - ot) layer.post { native?.layout() }
-            }
-            layer.onTap = { native?.toggle() }
-            layer.addQuality(prefs.videoMaxH) { h -> prefs.videoMaxH = h; native?.setMaxHeight(h) }
-            web.evaluateJavascript(WebScripts.VIDEO_PAUSE, null)
-        }
-    }
-
-    private fun stopNative(resumeWeb: Boolean) {
-        val p = native ?: return
-        native = null
-        if (resumeWeb) web.evaluateJavascript(WebScripts.videoResume(p.positionSec, p.playing), null)
-        videoLayer?.let { it.removeView(p.view); it.onTap = null; it.removeQuality() }
-        p.release()
-    }
-    private var videoLayer: VideoLayer? = null
-
-    private fun videoOrientation() = when (prefs.videoOrient) {
-        0 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-
-    /** 페이지에서 가장 큰 <video>를 찾아 전체화면 요청 (User Gesture 확보용 합성 탭 전달) */
-    private fun enterVideoFullscreen() {
-        web.evaluateJavascript(WebScripts.VIDEO_PICK + ";window.__cvWantFs=1;") {
-            val now = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
-            val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)
-            web.dispatchTouchEvent(down)
-            web.dispatchTouchEvent(up)
-            down.recycle(); up.recycle()
-        }
-    }
-
-    private fun seekVideo(sec: Int) {
-        native?.let { it.seekBy(sec); return }
-        web.evaluateJavascript(WebScripts.videoSeek(sec), null)
-    }
-    private var videoCb: WebChromeClient.CustomViewCallback? = null
-    private var prevOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    private var videoShownAt = 0L
-    private var videoRetried = false
-    private var videoReentering = false
-    private val videoRestoreRun = Runnable {
-        videoReentering = false
-        videoRetried = false
-        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        requestedOrientation = prevOrientation
-        applySystemBars(full)
-    }
-
-    /** 웹 영상 전체화면 종료: 회전 직후 반응형 사이트가 <video>를 갈아끼워 닫힌 경우 가로 유지 후 1회 재진입 */
-    private fun exitVideo(fromWeb: Boolean = false): Boolean {
-        if (videoView == null && !videoReentering) return false
-        stopNative(resumeWeb = true)
-        appHandler.removeCallbacks(videoRestoreRun)
-        videoLayer?.removeAllViews()
-        videoLayer?.let { (window.decorView as ViewGroup).removeView(it) }
-        videoLayer = null
-        videoView = null
-        videoCb?.onCustomViewHidden(); videoCb = null
-        val quickDrop = fromWeb && !videoRetried && SystemClock.uptimeMillis() - videoShownAt < 1500 && requestedOrientation != prevOrientation
-        if (quickDrop) {
-            videoRetried = true
-            videoReentering = true
-            appHandler.postDelayed({ if (videoReentering && videoView == null) enterVideoFullscreen() }, 180)
-            appHandler.postDelayed(videoRestoreRun, 1000)
-            return true
-        }
-        videoReentering = false
-        videoRetried = false
-        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        requestedOrientation = prevOrientation
-        applySystemBars(full)
-        return true
-    }
+    private val catcher = StreamCatcher()
+    private lateinit var video: VideoController
 
     override fun onDestroy() {
-        exitVideo()
+        video.exit()
         tickRunnable?.let { track.removeCallbacks(it) }
         activeDialog?.dismiss()
         activeDialog = null
@@ -730,7 +584,7 @@ class MainActivity : Activity() {
         touching = false
         applyAuto(false)
         stopHold()
-        native?.player?.pause()
+        video.pause()
         savePosNow(sync = true)
         web.onPause()
         CookieManager.getInstance().flush()
@@ -744,7 +598,7 @@ class MainActivity : Activity() {
 
     @Deprecated("")
     override fun onBackPressed() {
-        if (exitVideo()) return
+        if (video.exit()) return
         if (regionEditor.close()) return
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
@@ -1518,7 +1372,7 @@ class MainActivity : Activity() {
                 onBtnSizeChanged = { applyBtnSize() },
                 onBtnAlphaChanged = { applyBtnAlpha() },
                 onResetBtns = { resetBtnPositions() },
-                onVideoOrientChanged = { if (videoView != null) requestedOrientation = videoOrientation() },
+                onVideoOrientChanged = { video.reorient() },
                 onOpenAdBlocker = {
                     appHandler.postDelayed({
                         web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
