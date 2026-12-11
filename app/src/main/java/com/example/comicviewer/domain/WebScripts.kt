@@ -72,6 +72,14 @@ try{new MutationObserver(function(){soon(400)}).observe(document.documentElement
 tick();
 })()"""
 
+    /** 본문 영상(화면 너비 절반 이상)을 탭 전에 미리 버퍼링. 페이지 로드가 끝난 뒤 실행해 첫 화면 이미지와 다투지 않게 한다 */
+    const val VIDEO_PRELOAD = """(function(){
+if(window.__cvPre)return;window.__cvPre=1;
+function run(){[].forEach.call(document.querySelectorAll('video'),function(v){
+ if(v.preload!='auto'&&v.clientWidth>=window.innerWidth*0.5)v.preload='auto'})}
+run();setTimeout(run,2000);setTimeout(run,5000);
+})()"""
+
     /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
     const val VIDEO_PLAY = """(function(){
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;

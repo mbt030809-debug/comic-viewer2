@@ -355,6 +355,7 @@ class MainActivity : Activity() {
                 injectScript()
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
+                v.evaluateJavascript(WebScripts.VIDEO_PRELOAD, null)
                 pageHandler.postDelayed({ checkTitle() }, 300)
                 if (resumeAuto) {
                     resumeAuto = false
