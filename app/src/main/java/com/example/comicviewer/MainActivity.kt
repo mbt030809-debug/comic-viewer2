@@ -583,7 +583,9 @@ class MainActivity : Activity() {
             }
             native = p
             layer.addView(p.view, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-            layer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layer.post { native?.layout() } }
+            layer.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
+                if (r - l != orr - ol || b - t != ob - ot) layer.post { native?.layout() }
+            }
             layer.onTap = { native?.toggle() }
             layer.addQuality(prefs.videoMaxH) { h -> prefs.videoMaxH = h; native?.setMaxHeight(h) }
             web.evaluateJavascript(WebScripts.VIDEO_PAUSE, null)

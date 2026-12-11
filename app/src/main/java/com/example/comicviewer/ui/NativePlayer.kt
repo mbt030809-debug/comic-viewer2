@@ -84,7 +84,10 @@ class NativePlayer(
         if (vw <= 0 || vh <= 0 || pw <= 0 || ph <= 0) return
         val a = pw.toFloat() / vw; val b = ph.toFloat() / vh
         val t = when (fit) { 0 -> a; 1 -> b; else -> minOf(a, b) }
-        view.layoutParams = FrameLayout.LayoutParams((vw * t).toInt(), (vh * t).toInt(), Gravity.CENTER)
+        val w = (vw * t).toInt(); val h = (vh * t).toInt()
+        val lp = view.layoutParams
+        if (lp != null && lp.width == w && lp.height == h) return // 같은 크기면 다시 배치하지 않음(배치→리스너→배치 반복 방지)
+        view.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
     }
 
     fun release() { player.release() }
