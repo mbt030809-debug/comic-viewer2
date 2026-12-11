@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -44,6 +45,22 @@ object BypassProxy {
         if (prefs != null) return
         prefs = p
         p.getStringSet("bypass_hosts", null)?.let { hosts.addAll(it) }
+        // 지난 실행의 DoH 결과: 만료 상태로 넣어 즉시 연결에 쓰고, 갱신은 뒤에서
+        runCatching {
+            val o = JSONObject(p.getString("dns_cache", null) ?: return@runCatching)
+            o.keys().forEach { h ->
+                val a = o.getJSONArray(h)
+                dnsCache[h] = (0 until a.length()).map { InetAddress.getByName(a.getString(it)) } to 0L
+            }
+        }
+    }
+
+    private fun persist(h: String, ips: List<InetAddress>) {
+        val p = prefs ?: return
+        val o = runCatching { JSONObject(p.getString("dns_cache", null) ?: "{}") }.getOrNull()
+            ?.takeIf { it.length() < 300 } ?: JSONObject()
+        o.put(h, JSONArray(ips.mapNotNull { it.hostAddress }))
+        p.edit().putString("dns_cache", o.toString()).apply()
     }
 
     fun apply(on: Boolean, done: () -> Unit = {}) {
@@ -197,8 +214,14 @@ object BypassProxy {
     }
 
     /** 여러 IP를 250ms 간격으로 동시에 시도해 먼저 붙는 쪽을 쓴다(Happy Eyeballs). */
-    private fun connect(host: String, port: Int): Socket {
-        val ips = resolve(host)
+    private fun connect(host: String, port: Int): Socket = try {
+        connectTo(resolve(host), port)
+    } catch (e: Exception) {
+        if (dnsCache.remove(host.trim('[', ']')) == null) throw e
+        connectTo(resolve(host), port) // 저장된 IP가 바뀐 경우 새로 조회해 한 번 더
+    }
+
+    private fun connectTo(ips: List<InetAddress>, port: Int): Socket {
         if (ips.size == 1) return Socket().apply { tcpNoDelay = true; connect(InetSocketAddress(ips[0], port), 8000) }
         val won = java.util.concurrent.atomic.AtomicBoolean(false)
         val cs = ExecutorCompletionService<Socket>(pool)
@@ -216,7 +239,7 @@ object BypassProxy {
         repeat(list.size) {
             try { return cs.take().get() } catch (e: Exception) { last = e }
         }
-        throw last ?: java.io.IOException("connect failed: $host")
+        throw last ?: java.io.IOException("connect failed")
     }
 
     private fun resolve(host: String): List<InetAddress> {
@@ -232,11 +255,14 @@ object BypassProxy {
     /** 같은 호스트 동시 조회는 한 번만(in-flight 공유). */
     private fun lookup(h: String): Future<List<InetAddress>> = inflight.computeIfAbsent(h) {
         pool.submit(Callable {
-            try { doh(h).also { dnsCache[h] = it to now + 600_000 } } finally { inflight.remove(h) }
+            try {
+                val ips = try { doh(h).also { persist(h, it) } } catch (_: Exception) { InetAddress.getAllByName(h).toList() }
+                ips.also { dnsCache[h] = it to now + 600_000 }
+            } finally { inflight.remove(h) }
         })
     }
 
-    /** Cloudflare·Google DoH를 동시에 물어 먼저 온 답을 쓴다. 둘 다 실패하면 시스템 DNS. */
+    /** Cloudflare·Google DoH를 동시에 물어 먼저 온 답을 쓴다. 둘 다 실패하면 예외(호출 쪽에서 시스템 DNS, 저장 안 함). */
     private fun doh(h: String): List<InetAddress> {
         val cs = ExecutorCompletionService<List<InetAddress>>(pool)
         listOf("https://1.1.1.1/dns-query?name=$h&type=A", "https://8.8.8.8/resolve?name=$h&type=A").forEach { ep ->
@@ -251,6 +277,6 @@ object BypassProxy {
             })
         }
         repeat(2) { runCatching { cs.poll(2500, TimeUnit.MILLISECONDS)?.get() }.getOrNull()?.let { return it } }
-        return InetAddress.getAllByName(h).toList()
+        throw java.io.IOException("doh failed")
     }
 }
