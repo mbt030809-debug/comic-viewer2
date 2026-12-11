@@ -69,6 +69,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.example.comicviewer.chrome.Bars
+import com.example.comicviewer.chrome.TabBar
+import com.example.comicviewer.chrome.UrlBar
+import com.example.comicviewer.controls.FloatButtons
 import com.example.comicviewer.data.AdBlockStore
 import com.example.comicviewer.data.AppPrefs
 import com.example.comicviewer.data.TabStore
@@ -89,48 +93,43 @@ import kotlin.math.roundToInt
 
 /** 웹툰 전용 브라우저 메인 액티비티 (뷰어 코디네이터) */
 class MainActivity : Activity() {
-    private lateinit var prefs: AppPrefs
-    private lateinit var store: ViewerStore
-    private lateinit var adStore: AdBlockStore
-    private lateinit var tabStore: TabStore
-    private lateinit var updater: UpdateManager
-    private lateinit var regionEditor: RegionEditor
-    private val analyzer = BandAnalyzer()
+    internal lateinit var prefs: AppPrefs
+    internal lateinit var store: ViewerStore
+    internal lateinit var adStore: AdBlockStore
+    internal lateinit var tabStore: TabStore
+    internal lateinit var updater: UpdateManager
+    internal lateinit var regionEditor: RegionEditor
+    internal val analyzer = BandAnalyzer()
+    internal val buttons = FloatButtons(this)
+    internal val bars = Bars(this)
+    internal val urlBar = UrlBar(this)
+    internal val tabs = TabBar(this)
 
-    private lateinit var web: WebView
-    private lateinit var urlInput: AutoCompleteTextView
-    private lateinit var topBar: View
-    private lateinit var autoBtn: Button
-    private lateinit var twoBtn: View
-    private lateinit var nextBtn: View
-    private lateinit var track: View
-    private lateinit var thumb: View
-    private lateinit var tabScroll: HorizontalScrollView
-    private lateinit var tabRow: LinearLayout
+    internal lateinit var web: WebView
+    internal lateinit var autoBtn: Button
+    internal lateinit var twoBtn: View
+    internal lateinit var nextBtn: View
+    internal lateinit var track: View
+    internal lateinit var thumb: View
 
-    private val pageHandler = Handler(Looper.getMainLooper()) // 페이지 이동 시 일괄 취소되는 작업
-    private val appHandler = Handler(Looper.getMainLooper())  // 앱 전역 타이머 (onDestroy에서 일괄 취소)
+    internal val pageHandler = Handler(Looper.getMainLooper()) // 페이지 이동 시 일괄 취소되는 작업
+    internal val appHandler = Handler(Looper.getMainLooper())  // 앱 전역 타이머 (onDestroy에서 일괄 취소)
 
-    private val density get() = resources.displayMetrics.density
-    private var rootW = 0
-    private val expanded get() = (if (rootW > 0) rootW / density else resources.configuration.screenWidthDp.toFloat()) >= 600f
+    internal val density get() = resources.displayMetrics.density
+    internal var rootW = 0
+    internal val expanded get() = (if (rootW > 0) rootW / density else resources.configuration.screenWidthDp.toFloat()) >= 600f
 
-    private var insetL = 0
-    private var insetR = 0
-    private var navInset = 0
-    private var barInset = 0
-    private var quietUntil = 0L
+    internal var quietUntil = 0L
 
-    private var pageAnim: ValueAnimator? = null
-    private var menuAnim: ValueAnimator? = null
-    private var activeDialog: Dialog? = null
-    private var tickRunnable: Runnable? = null
+    internal var pageAnim: ValueAnimator? = null
+    internal var activeDialog: Dialog? = null
+    internal var tickRunnable: Runnable? = null
 
-    private var auto = false
-    private var resumeAuto = false
-    private val clearResume = Runnable { resumeAuto = false }
+    internal var auto = false
+    internal var resumeAuto = false
+    internal val clearResume = Runnable { resumeAuto = false }
 
-    private fun armResume() {
+    internal fun armResume() {
         resumeAuto = true
         appHandler.removeCallbacks(clearResume)
         appHandler.postDelayed(clearResume, 20_000)
@@ -146,7 +145,7 @@ class MainActivity : Activity() {
         }
         window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt()))
         setContentView(R.layout.activity_main)
-        setupEdgeToEdge()
+        bars.setupEdgeToEdge()
 
         prefs = AppPrefs(this)
         BypassProxy.init(prefs.raw)
@@ -161,26 +160,12 @@ class MainActivity : Activity() {
         }
 
         web = findViewById(R.id.web)
-        video = VideoController(this, web, prefs, catcher) { on -> applySystemBars(if (on) true else full) }
-        urlInput = findViewById(R.id.urlInput)
-        setupUrlSuggest()
-        urlInput.setOnFocusChangeListener { _, has ->
-            if (has) {
-                val t = urlInput.text.toString()
-                urlInput.setText(t)
-                urlInput.selectAll()
-            } else {
-                shownUrl = null
-                showUrl(web.url)
-            }
-        }
-        topBar = findViewById(R.id.topBar)
-        topBar.post { if (!full) { val h = topBar.height.takeIf { it > 0 }?.toFloat() ?: menuHeightPx(false).toFloat(); applyBarOffset(h, h) } }
+        video = VideoController(this, web, prefs, catcher) { on -> bars.applySystemBars(if (on) true else bars.full) }
+        urlBar.init()
+        bars.init()
         autoBtn = findViewById(R.id.autoBtn)
         twoBtn = findViewById(R.id.twoBtn)
         nextBtn = findViewById(R.id.nextBtn)
-        tabScroll = findViewById(R.id.tabScroll)
-        tabRow = findViewById(R.id.tabRow)
 
         applyKeepOn()
         initScrollBar()
@@ -188,11 +173,11 @@ class MainActivity : Activity() {
         setupToolbarButtons()
 
         updateTwoBtn()
-        applyBtnAlpha()
+        buttons.applyAlpha()
         applyScale()
-        applyBtnSize()
-        initDraggableButtons()
-        applyEditVisual()
+        buttons.applyBtnSize()
+        buttons.init()
+        buttons.applyEditVisual()
         applyCalm()
 
         if (prefs.foldAutoTwo) {
@@ -218,29 +203,29 @@ class MainActivity : Activity() {
         updater.check()
         val shared = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT)
         val initialTab = if (!shared.isNullOrBlank()) tabStore.add(shared) else tabStore.ensureInitial(prefs.lastUrl ?: "https://www.google.com")
-        renderTabs()
-        go(initialTab.url)
+        tabs.render()
+        urlBar.go(initialTab.url)
     }
 
-    private var earlyAdInjected = false
-    private var lastNavUrl: String? = null
-    private val bypassReload = Runnable {
+    internal var earlyAdInjected = false
+    internal var lastNavUrl: String? = null
+    internal val bypassReload = Runnable {
         val u = lastNavUrl
         if (web.url?.contains("warning.or.kr") == true && u != null) web.loadUrl(u) else web.reload()
     }
-    private val BLOCK_ERRORS = intArrayOf(
+    internal val BLOCK_ERRORS = intArrayOf(
         WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
     ) // 시간 초과는 느린 서버·약한 신호에서도 나서 차단 신호로 보지 않음
 
     /** 인터넷이 실제로 되는 상태인지(오프라인·인증 전 와이파이에서 난 오류를 차단으로 학습하지 않게) */
-    private fun online(): Boolean {
+    internal fun online(): Boolean {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false
         val c = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
         return c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     /** 차단으로 보이는 오류면 우회 목록에 넣고 우회 적용 후 다시 불러온다(호스트당 1회). */
-    private fun learnBlocked(host: String?, mainFrame: Boolean): Boolean {
+    internal fun learnBlocked(host: String?, mainFrame: Boolean): Boolean {
         if (!online()) return false
         val added = BypassProxy.learn(host) {
             runOnUiThread { pageHandler.removeCallbacks(bypassReload); pageHandler.postDelayed(bypassReload, 300) }
@@ -248,10 +233,10 @@ class MainActivity : Activity() {
         if (added && mainFrame) Toast.makeText(this, "차단 사이트로 확인돼 우회해서 다시 불러와요", Toast.LENGTH_SHORT).show()
         return added
     }
-    private var adBlockMode = false
+    internal var adBlockMode = false
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-    private fun setupWebView() {
+    internal fun setupWebView() {
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
         web.settings.apply {
@@ -275,10 +260,10 @@ class MainActivity : Activity() {
             @JavascriptInterface
             fun videoTime(t: Double) { catcher.lastTime = t }
             @JavascriptInterface
-            fun videoPicked(on: Boolean) { runOnUiThread { videoPicked = on; applyEditVisual() } }
+            fun videoPicked(on: Boolean) { runOnUiThread { buttons.videoPicked = on; buttons.applyEditVisual() } }
             @JavascriptInterface
             fun toggleMenu() {
-                runOnUiThread { if (!video.isShowing && System.currentTimeMillis() > fullLockUntil) setFull(!full) }
+                runOnUiThread { if (!video.isShowing && System.currentTimeMillis() > bars.fullLockUntil) bars.setFull(!bars.full) }
             }
             @JavascriptInterface
             fun videoResult(ok: Boolean) {
@@ -288,7 +273,7 @@ class MainActivity : Activity() {
             fun setAdMode(on: Boolean) {
                 runOnUiThread {
                     adBlockMode = on
-                    if (on) setFull(true) else setFull(false)
+                    if (on) bars.setFull(true) else bars.setFull(false)
                 }
             }
         }, "__cvBridge")
@@ -296,7 +281,7 @@ class MainActivity : Activity() {
         BandAnalyzer.userAgent = web.settings.userAgentString
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(v: WebView, p: Int) {
-                showLoad(p)
+                urlBar.showLoad(p)
                 if (p >= 20 && !earlyAdInjected) {
                     earlyAdInjected = true
                     v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
@@ -307,7 +292,7 @@ class MainActivity : Activity() {
             override fun onHideCustomView() { video.exit(fromWeb = true) }
             override fun onReceivedTitle(v: WebView, t: String?) {
                 titleFresh = true
-                if (tabStore.updateActive(title = t)) renderTabs()
+                if (tabStore.updateActive(title = t)) tabs.render()
             }
         }
         web.webViewClient = object : WebViewClient() {
@@ -331,7 +316,7 @@ class MainActivity : Activity() {
                 earlyAdInjected = false
                 catcher.reset()
                 adBlockMode = false
-                videoPicked = false; applyEditVisual()
+                buttons.videoPicked = false; buttons.applyEditVisual()
                 pageHandler.removeCallbacksAndMessages(null)
                 snapInfo = null
                 analyzer.cancelPending()
@@ -346,17 +331,17 @@ class MainActivity : Activity() {
                 syncUrl(u)
                 if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(lastNavUrl?.let { Uri.parse(it).host }, true)
                 else lastNavUrl = u
-                pageHandler.postDelayed({ if (web.progress < 100) showLoad(100) }, 15000)
+                pageHandler.postDelayed({ if (web.progress < 100) urlBar.showLoad(100) }, 15000)
                 for (i in 1..8) pageHandler.postDelayed({ checkTitle() }, 1000L * i)
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
                 syncUrl(u)
-                if (videoPicked) { videoPicked = false; applyEditVisual() }
+                if (buttons.videoPicked) { buttons.videoPicked = false; buttons.applyEditVisual() }
             }
             override fun onPageFinished(v: WebView, u: String) {
                 titleFresh = true
                 syncUrl(u)
-                if (tabStore.updateActive(url = u, title = v.title)) renderTabs()
+                if (tabStore.updateActive(url = u, title = v.title)) tabs.render()
                 injectScript()
                 v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
@@ -384,165 +369,26 @@ class MainActivity : Activity() {
                 return s != "http" && s != "https"
             }
         }
-        val vc = ViewConfiguration.get(this)
-        val touchSlop = vc.scaledTouchSlop
-        val minFling = vc.scaledMinimumFlingVelocity
-        val maxFling = vc.scaledMaximumFlingVelocity.toFloat()
-        var downRawX = 0f; var downRawY = 0f; var lastRawY = 0f; var lastDy = 0f
-        var draggingBar = false; var barMoved = false; var barH = 0f
-        var vt: VelocityTracker? = null
-        web.setOnTouchListener { _, e ->
-            // rawY 기준으로 속도 추적(툴바 이동 중에도 진짜 손가락 플링 속도 보존)
-            val rawEv = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(rawEv) }
-                    downRawX = e.rawX; downRawY = e.rawY; lastRawY = e.rawY; lastDy = 0f
-                    draggingBar = false; barMoved = false
-                    barH = menuHeightPx(applyPadding = !full).coerceAtLeast(1).toFloat()
-                    touching = true; resumeAuto = false; pageAnim?.cancel(); if (auto) applyAuto(false)
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    vt?.addMovement(rawEv)
-                    val dy = e.rawY - lastRawY
-                    lastRawY = e.rawY
-                    if (!draggingBar) {
-                        val adx = abs(e.rawX - downRawX); val ady = abs(e.rawY - downRawY)
-                        if (ady > touchSlop && ady > adx * 1.2f && System.currentTimeMillis() > fullLockUntil) {
-                            draggingBar = true
-                            menuAnim?.cancel()
-                            topBar.visibility = View.VISIBLE
-                        }
-                    }
-                    if (draggingBar && e.pointerCount == 1) {
-                        val canHide = !editMode
-                        val canShow = !adBlockMode
-                        val minO = if (canHide) 0f else barH
-                        val maxO = if (canShow) barH else 0f
-                        val next = (barOffset + dy).coerceIn(minO, maxO)
-                        val consumed = next - barOffset
-                        if (consumed != 0f) {
-                            barMoved = true
-                            lastDy = dy
-                            applyBarOffset(next, barH)
-                            e.offsetLocation(0f, -consumed)
-                            if (next < barH && urlInput.hasFocus()) urlInput.clearFocus()
-                        }
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    vt?.addMovement(rawEv)
-                    val vy = vt?.let { it.computeCurrentVelocity(1000, maxFling); it.yVelocity } ?: 0f
-                    vt?.recycle(); vt = null
-                    touching = false; touchEndAt = System.currentTimeMillis()
-                    if (draggingBar) {
-                        draggingBar = false
-                        val open = when {
-                            vy > minFling && barOffset > 0f -> true
-                            vy < -minFling && barOffset < barH -> false
-                            lastDy > 2f && barOffset > barH * 0.2f -> true
-                            lastDy < -2f && barOffset < barH * 0.8f -> false
-                            else -> barOffset >= barH * 0.5f
-                        }
-                        val flingV = if (barMoved && e.actionMasked == MotionEvent.ACTION_UP && abs(vy) > minFling) abs(vy) else 0f
-                        snapBar(hide = !open, h = barH, v = flingV)
-                        // 툴바 이동으로 WebView 로컬 속도가 줄어든 경우 원래 손가락 플링 속도를 이어줌
-                        if (barMoved && e.actionMasked == MotionEvent.ACTION_UP && abs(vy) > minFling) {
-                            web.post { web.flingScroll(0, (-vy).toInt()) }
-                        }
-                    }
-                    barMoved = false
-                }
-            }
-            rawEv.recycle()
-            false
-        }
+        bars.attachDrag()
         web.setOnScrollChangeListener { _, _, _, _, _ -> onScrolled() }
     }
 
-    private fun setupToolbarButtons() {
+    internal fun setupToolbarButtons() {
         findViewById<View>(R.id.backBtn).setOnClickListener { if (web.canGoBack()) web.goBack() }
-        findViewById<View>(R.id.goBtn).setOnClickListener { go(urlInput.text.toString()) }
-        urlInput.setOnEditorActionListener { _, id, _ ->
-            if (id == EditorInfo.IME_ACTION_GO || id == EditorInfo.IME_ACTION_DONE) { go(urlInput.text.toString()); true } else false
-        }
         twoBtn.setOnClickListener { applyTwo(!prefs.two) }
         findViewById<View>(R.id.bookmarkBtn).setOnClickListener { openBookmarks() }
         findViewById<View>(R.id.historyBtn).setOnClickListener { openHistory() }
-        findViewById<View>(R.id.editBtn).setOnClickListener { editMode = !editMode; applyEditVisual() }
+        findViewById<View>(R.id.editBtn).setOnClickListener { buttons.editMode = !buttons.editMode; buttons.applyEditVisual() }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { openSettings() }
         autoBtn.setOnClickListener { applyAuto(!auto) }
         nextBtn.setOnClickListener { goNext() }
         findViewById<View>(R.id.downBtn).setOnClickListener { pageScroll(1) }
         findViewById<View>(R.id.videoBtn).setOnClickListener { video.requestFullscreen() }
         findViewById<View>(R.id.topBtn).setOnClickListener { pageAnim?.cancel(); applyAuto(false); web.scrollTo(0, 0) }
-        findViewById<View>(R.id.addTabBtn).setOnClickListener { addTab() }
+        findViewById<View>(R.id.addTabBtn).setOnClickListener { tabs.add() }
     }
 
-    // ---- 멀티 탭 바 ----
-    private fun renderTabs() {
-        tabRow.removeAllViews()
-        val activeId = tabStore.activeId
-        val multi = tabStore.tabs.size > 1
-        var activeChip: View? = null
-        tabStore.tabs.forEach { t ->
-            val isAct = t.id == activeId
-            val chip = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(if (isAct) R.drawable.bg_btn_small_accent else R.drawable.bg_field_small)
-                setPadding(dp(11), 0, if (multi) dp(4) else dp(11), 0)
-                isClickable = true; isFocusable = true
-                setOnClickListener { if (!isAct) switchTab(t.id) }
-            }
-            val label = TextView(this).apply {
-                text = t.label()
-                textSize = 12f
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                maxWidth = dp(128)
-                setTextColor(col(if (isAct) R.color.on_accent else R.color.txt2))
-                if (isAct) setTypeface(null, Typeface.BOLD)
-            }
-            chip.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            if (multi) {
-                val close = ImageView(this).apply {
-                    setImageResource(R.drawable.ic_close)
-                    imageTintList = ColorStateList.valueOf(col(if (isAct) R.color.on_accent else R.color.txt3))
-                    setPadding(dp(5), dp(5), dp(5), dp(5))
-                    contentDescription = "탭 닫기"
-                    setOnClickListener { closeTab(t.id) }
-                }
-                chip.addView(close, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(2) })
-            }
-            tabRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)).apply { marginEnd = dp(5) })
-            if (isAct) activeChip = chip
-        }
-        activeChip?.let { c -> tabScroll.post { tabScroll.smoothScrollTo((c.left - dp(24)).coerceAtLeast(0), 0) } }
-    }
-
-    private fun switchTab(id: Long) {
-        savePosNow(sync = true)
-        val t = tabStore.select(id) ?: return
-        renderTabs()
-        go(t.url)
-    }
-
-    private fun addTab() {
-        savePosNow(sync = true)
-        val t = tabStore.add()
-        renderTabs()
-        go(t.url)
-        urlInput.requestFocus()
-    }
-
-    private fun closeTab(id: Long) {
-        val wasActive = tabStore.remove(id)
-        renderTabs()
-        if (wasActive) go(tabStore.active.url)
-    }
-
-    private fun onWidthChanged() {
+    internal fun onWidthChanged() {
         if (video.isShowing) return
         regionEditor.close()
         applyScale()
@@ -557,8 +403,8 @@ class MainActivity : Activity() {
         injectScript()
     }
 
-    private val catcher = StreamCatcher()
-    private lateinit var video: VideoController
+    internal val catcher = StreamCatcher()
+    internal lateinit var video: VideoController
 
     override fun onDestroy() {
         video.exit()
@@ -567,7 +413,7 @@ class MainActivity : Activity() {
         activeDialog = null
         regionEditor.close()
         pageAnim?.cancel()
-        menuAnim?.cancel()
+        bars.menuAnim?.cancel()
         updater.unregister()
         analyzer.shutdown()
         store.shutdown()
@@ -610,141 +456,24 @@ class MainActivity : Activity() {
         else -> super.onKeyDown(k, e)
     }
 
-    private fun syncUrl(u: String?) {
+    internal fun syncUrl(u: String?) {
         if (u.isNullOrEmpty() || u == "about:blank") return
         prefs.lastUrl = u
         prefs.addVisit(u)
-        if (tabStore.updateActive(url = u)) renderTabs()
-        showUrl(u)
+        if (tabStore.updateActive(url = u)) tabs.render()
+        urlBar.showUrl(u)
     }
 
-    // 웹브라우저처럼: 입력 중 이전에 방문한 최상위 주소를 추천
-    private fun setupUrlSuggest() {
-        val items = ArrayList<String>()
-        val ad = object : BaseAdapter(), Filterable {
-            // 필터링은 TextWatcher에서 직접 하므로 AutoCompleteTextView의 필터는 통과만 시킨다
-            override fun getFilter() = object : Filter() {
-                override fun performFiltering(c: CharSequence?) = FilterResults()
-                override fun publishResults(c: CharSequence?, r: FilterResults?) {}
-            }
-            override fun getCount() = items.size
-            override fun getItem(i: Int) = items.getOrNull(i) ?: ""
-            override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, cv: View?, p: ViewGroup): View =
-                ((cv as? TextView) ?: TextView(this@MainActivity).apply {
-                    setTextColor(getColor(R.color.txt)); textSize = 14f
-                    setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
-                    maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                }).also { it.text = (items.getOrNull(i) ?: "").removePrefix("https://").removePrefix("http://").removeSuffix("/") }
-        }
-        urlInput.setAdapter(ad)
-        urlInput.setDropDownBackgroundDrawable(android.graphics.drawable.ColorDrawable(getColor(R.color.bar)))
-        urlInput.setOnItemClickListener { _, _, _, _ -> go(urlInput.text.toString()) }
-        urlInput.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                items.clear()
-                if (urlInput.hasFocus()) items.addAll(prefs.suggest(s?.toString() ?: ""))
-                ad.notifyDataSetChanged()
-                if (items.isEmpty()) urlInput.dismissDropDown() else if (urlInput.windowToken != null) urlInput.showDropDown()
-            }
-        })
-    }
+    internal fun applyCalm() { if (!prefs.calmMode) setMask(false) }
 
-    private var shownUrl: String? = null
-    private fun showUrl(u: String?) {
-        if (u.isNullOrEmpty() || u == "about:blank" || urlInput.hasFocus()) return
-        if (shownUrl == u && urlInput.text.toString() == u) return
-        shownUrl = u
-        val sp = SpannableString(u)
-        val a = u.indexOf("://").let { if (it >= 0) it + 3 else 0 }
-        var b = u.indexOf('/', a); if (b < 0) b = u.length
-        val dim = getColor(R.color.txt3)
-        if (a > 0) sp.setSpan(ForegroundColorSpan(dim), 0, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (b < u.length) sp.setSpan(ForegroundColorSpan(dim), b, u.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        urlInput.setText(sp)
-        findViewById<View>(R.id.urlLock).visibility = if (u.startsWith("https://")) View.VISIBLE else View.GONE
-    }
-
-    private fun go(raw: String) {
-        resumeAuto = false
-        urlInput.dismissDropDown()
-        urlInput.clearFocus()
-        var u = raw.trim(); if (u.isEmpty()) return
-        val hasScheme = u.contains("://")
-        val validWebScheme = u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)
-        if (!hasScheme) {
-            u = if (u.contains(".") && !u.contains(" ") && !u.startsWith(".") && !u.endsWith(".")) "https://$u"
-            else "https://www.google.com/search?q=" + URLEncoder.encode(u, "utf-8")
-        } else if (!validWebScheme || u.substringAfter("://").substringBefore('/').isBlank()) {
-            u = "https://www.google.com/search?q=" + URLEncoder.encode(u, "utf-8")
-        }
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlInput.windowToken, 0)
-        showUrl(u)
-        web.stopLoading()
-        web.loadUrl(u)
-    }
-
-    private fun applyCalm() { if (!prefs.calmMode) setMask(false) }
-
-    private fun showLoad(p: Int) {
-        val f = findViewById<View>(R.id.loadFill)
-        f.pivotX = 0f; f.animate().cancel()
-        if (p < 100) {
-            f.alpha = 1f
-            f.animate().scaleX(p / 100f).setDuration(120).start()
-        } else {
-            f.animate().scaleX(1f).setDuration(120).withEndAction {
-                f.animate().alpha(0f).setDuration(220).withEndAction { f.scaleX = 0f }.start()
-            }.start()
-        }
-    }
-
-    private fun applyKeepOn() {
+    internal fun applyKeepOn() {
         if (prefs.keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    // ---- 플로팅 버튼 ----
-    private fun floatBtns(): List<View> = listOf(R.id.autoBtn, R.id.downBtn, R.id.videoBtn).map { findViewById<View>(it) }
-
-    private fun applyBtnSize() {
-        val px = (prefs.btnSize * density).toInt()
-        floatBtns().forEach { v ->
-            val lp = v.layoutParams
-            if (lp.width != px || lp.height != px) { lp.width = px; lp.height = px; v.layoutParams = lp }
-            if (v is ImageView) { val pd = (px * 0.17f).toInt(); v.setPadding(pd, pd, pd, pd) }
-        }
-        findViewById<View>(R.id.btnLayer).post { placeBtns() }
-    }
-
-    private fun placeBtns() {
-        val layer = findViewById<View>(R.id.btnLayer)
-        val w = layer.width.toFloat(); val h = layer.height.toFloat()
-        if (w <= 0f) return
-        val size = prefs.btnSize * density
-        val startY = (h - floatBtns().size * (size + 2 * density)) / 2f
-        floatBtns().forEachIndexed { i, v ->
-            val (fx, fy) = prefs.getBtnPos(resources.getResourceEntryName(v.id))
-            val x = if (fx >= 0f) fx * w else w - size - 40 * density
-            val y = if (fy >= 0f) fy * h else startY + i * (size + 2 * density)
-            v.x = x.coerceIn(0f, (w - size).coerceAtLeast(0f))
-            v.y = y.coerceIn(0f, (h - size).coerceAtLeast(0f))
-        }
-    }
-
-    private var editMode = false
-    private var videoPicked = false  // 영상을 탭해야 ▶ 버튼 표시 (편집 모드에서는 위치 지정용으로 항상 표시)
-    private fun applyEditVisual() {
-        findViewById<View>(R.id.videoBtn).visibility = if (videoPicked || editMode) View.VISIBLE else View.GONE
-        floatBtns().forEach { it.setBackgroundResource(if (editMode) R.drawable.bg_edit else 0) }
-        findViewById<View>(R.id.editBtn).isSelected = editMode
-    }
-
     // ---- 꾹 누름 연속 스크롤 ----
-    private var holding = false
-    private val holdFrame = object : Choreographer.FrameCallback {
+    internal var holding = false
+    internal val holdFrame = object : Choreographer.FrameCallback {
         var last = 0L; var acc = 0f; var t0 = 0L
         override fun doFrame(t: Long) {
             if (!holding) return
@@ -760,95 +489,38 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startHold() {
-        holding = true; applyAuto(false); pageAnim?.cancel(); setFull(true)
+    internal fun startHold() {
+        holding = true; applyAuto(false); pageAnim?.cancel(); bars.setFull(true)
         holdFrame.last = 0L; holdFrame.acc = 0f; holdFrame.t0 = 0L
         applyCalm()
         Choreographer.getInstance().postFrameCallback(holdFrame)
     }
 
-    private fun stopHold() {
+    internal fun stopHold() {
         holding = false
         Choreographer.getInstance().removeFrameCallback(holdFrame)
         applyCalm()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun initDraggableButtons() {
-        val layer = findViewById<View>(R.id.btnLayer)
-        layer.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
-            if (r - l != orr - ol) placeBtns()
-            else if (b - t != ob - ot) floatBtns().forEach { v -> v.y = v.y.coerceIn(0f, ((b - t) - v.height).toFloat().coerceAtLeast(0f)) }
-        }
-        val slop = ViewConfiguration.get(this).scaledTouchSlop
-        floatBtns().forEach { v ->
-            var offX = 0f; var offY = 0f; var downX = 0f; var downY = 0f
-            var held = false; var cancelled = false
-            val holdStart = Runnable { held = true; v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); startHold() }
-            v.setOnTouchListener { view, e ->
-                if (editMode) {
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> { offX = view.x - e.rawX; offY = view.y - e.rawY; view.scaleX = 1.15f; view.scaleY = 1.15f }
-                        MotionEvent.ACTION_MOVE -> {
-                            view.parent.requestDisallowInterceptTouchEvent(true)
-                            val pw = layer.width.toFloat(); val ph = layer.height.toFloat()
-                            view.x = (e.rawX + offX).coerceIn(0f, pw - view.width)
-                            view.y = (e.rawY + offY).coerceIn(0f, ph - view.height)
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            view.scaleX = 1f; view.scaleY = 1f
-                            if (layer.width > 0 && layer.height > 0) {
-                                prefs.setBtnPos(resources.getResourceEntryName(view.id), view.x / layer.width, view.y / layer.height)
-                            }
-                        }
-                    }
-                    return@setOnTouchListener true
-                }
-                if (view.id == R.id.downBtn) {
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> { held = false; cancelled = false; downX = e.rawX; downY = e.rawY; appHandler.postDelayed(holdStart, 400) }
-                        MotionEvent.ACTION_MOVE -> if (!held && (abs(e.rawX - downX) > slop * 3 || abs(e.rawY - downY) > slop * 3)) {
-                            cancelled = true; appHandler.removeCallbacks(holdStart)
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            appHandler.removeCallbacks(holdStart)
-                            if (held) { stopHold(); held = false }
-                            else if (e.actionMasked == MotionEvent.ACTION_UP && !cancelled) view.performClick()
-                        }
-                    }
-                } else if (e.actionMasked == MotionEvent.ACTION_UP) {
-                    view.performClick()
-                }
-                true
-            }
-        }
-    }
-
-    private fun resetBtnPositions() {
-        prefs.clearBtnPositions()
-        placeBtns()
-    }
-
-    private fun applyScale() {
+    internal fun applyScale() {
         val rw = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
         val m = (rw * (100 - prefs.getImgScale(expanded)) / 200f).toInt()
         val lp = web.layoutParams as ViewGroup.MarginLayoutParams
-        if (lp.leftMargin != m + insetL || lp.rightMargin != m + insetR) {
-            lp.leftMargin = m + insetL
-            lp.rightMargin = m + insetR
+        if (lp.leftMargin != m + bars.insetL || lp.rightMargin != m + bars.insetR) {
+            lp.leftMargin = m + bars.insetL
+            lp.rightMargin = m + bars.insetR
             web.layoutParams = lp
         }
     }
 
-    private fun applyBtnAlpha() { floatBtns().forEach { it.alpha = prefs.btnAlpha / 100f } }
-    private fun updateTwoBtn() { twoBtn.isSelected = prefs.two }
+    internal fun updateTwoBtn() { twoBtn.isSelected = prefs.two }
 
-    private fun applyTwo(v: Boolean) {
+    internal fun applyTwo(v: Boolean) {
         val was = prefs.two; prefs.two = v; updateTwoBtn()
         if (was && !v) web.reload() else injectScript()
     }
 
-    private fun injectScript() {
+    internal fun injectScript() {
         snapInfo = null
         if (!prefs.two) { injectAdRules(); return }
         quietUntil = System.currentTimeMillis() + 9000
@@ -856,174 +528,29 @@ class MainActivity : Activity() {
     }
 
     /** 한쪽 보기에서도 이 사이트에 저장된 광고 제거 규칙이 있으면 규칙 적용 스크립트를 넣는다(없으면 아무것도 안 함) */
-    private fun injectAdRules() {
+    internal fun injectAdRules() {
         web.evaluateJavascript(WebScripts.HAS_AD_RULES) { r ->
             if (r == "true" && !prefs.two) web.evaluateJavascript(WebScripts.buildMainScript(false, prefs.rtl, prefs.gap), null)
         }
     }
 
-    // ---- 전체화면 & 시스템 바 ----
-    private var full = false
-    private var fullLockUntil = 0L
-    private var touching = false
-    private var touchEndAt = 0L
+    internal var touching = false
+    internal var touchEndAt = 0L
 
-    private fun userScrolling() = touching || System.currentTimeMillis() - touchEndAt < 1500
+    internal fun userScrolling() = touching || System.currentTimeMillis() - touchEndAt < 1500
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && full) applySystemBars(true)
+        if (hasFocus && bars.full) bars.applySystemBars(true)
     }
 
-    @Suppress("DEPRECATION")
-    private fun setupEdgeToEdge() {
-        val rootV = findViewById<View>(R.id.root)
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        else window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        rootV.setOnApplyWindowInsetsListener { _, insets ->
-            val top: Int; val bottom: Int; val left: Int; val right: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                top = b.top; bottom = b.bottom; left = b.left; right = b.right
-            } else {
-                top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom
-                left = insets.systemWindowInsetLeft; right = insets.systemWindowInsetRight
-            }
-            if (insetL != left || insetR != right) { insetL = left; insetR = right; applyScale() }
-            (track.layoutParams as FrameLayout.LayoutParams).let {
-                val bm = bottom + (16 * density).toInt()
-                if (it.bottomMargin != bm || it.rightMargin != right) { it.bottomMargin = bm; it.rightMargin = right; track.layoutParams = it }
-            }
-            (nextBtn.layoutParams as FrameLayout.LayoutParams).let {
-                val nb = bottom + (24 * density).toInt()
-                if (it.bottomMargin != nb) { it.bottomMargin = nb; nextBtn.layoutParams = it }
-            }
-            findViewById<View>(R.id.noticeView).let { nv ->
-                (nv.layoutParams as FrameLayout.LayoutParams).let {
-                    val nb = bottom + (96 * density).toInt()
-                    if (it.bottomMargin != nb) { it.bottomMargin = nb; nv.layoutParams = it }
-                }
-            }
-            val bar = findViewById<View>(R.id.topBar)
-            if (Build.VERSION.SDK_INT >= 30) {
-                if (insets.isVisible(WindowInsets.Type.statusBars())) barInset = insets.getInsets(WindowInsets.Type.statusBars()).top
-            } else if (!full && top > 0) barInset = top
-            if (bottom > 0) navInset = bottom
-            val padTop = if (barInset > 0) barInset else top
-            if (bar.paddingTop != padTop || bar.paddingLeft != left || bar.paddingRight != right) {
-                bar.setPadding(left, padTop, right, 0)
-                if (!full && menuAnim?.isRunning != true) {
-                    bar.post { if (!full && menuAnim?.isRunning != true) { val h = menuHeightPx(false).toFloat(); applyBarOffset(h, h) } }
-                }
-            }
-            insets
-        }
-        rootV.requestApplyInsets()
-    }
-
-    private fun applySystemBars(hide: Boolean) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.insetsController?.let {
-                if (hide) { it.hide(WindowInsets.Type.systemBars()); it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
-                else it.show(WindowInsets.Type.systemBars())
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (hide) {
-                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            } else {
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            }
-        }
-    }
-
-    private fun menuHeightPx(applyPadding: Boolean = true): Int {
-        if (applyPadding) topBar.setPadding(insetL, barInset, insetR, 0)
-        topBar.measure(
-            View.MeasureSpec.makeMeasureSpec(sheetWidth(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        return topBar.measuredHeight
-    }
-
-    private var barOffset = 0f // 0f = 완전 숨김, h = 완전 열림
-
-    private fun applyBarOffset(offset: Float, h: Float, moveWeb: Boolean = true) {
-        barOffset = offset.coerceIn(0f, h)
-        topBar.translationY = barOffset - h
-        topBar.alpha = (barOffset / h.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        if (moveWeb) web.translationY = barOffset
-        topBar.visibility = if (barOffset <= 0.5f) View.INVISIBLE else View.VISIBLE
-    }
-
-    /** [v]: 손을 뗄 때 플링 속도(px/s). 주면 그 속도로 접고, 접힐 때 내용은 제자리(스크롤로 보정)라 튕기지 않는다 */
-    private fun snapBar(hide: Boolean, h: Float, v: Float = 0f) {
-        if (hide && editMode) return
-        if (!hide && adBlockMode) return
-        full = hide
-        if (hide) urlInput.clearFocus()
-        val target = if (hide) 0f else h
-        menuAnim?.cancel()
-        if (prefs.calmMode || abs(barOffset - target) < 1f) {
-            applyBarOffset(target, h)
-            applySystemBars(hide)
-            return
-        }
-        topBar.visibility = View.VISIBLE
-        var moveWeb = true
-        if (hide && v > 0f && web.scrollY >= barOffset) {
-            web.translationY = 0f
-            web.scrollBy(0, -barOffset.roundToInt())
-            moveWeb = false
-        }
-        menuAnim = ValueAnimator.ofFloat(barOffset, target).apply {
-            val dist = abs(target - barOffset)
-            if (v > 0f) {
-                duration = (2000f * dist / v).toLong().coerceIn(100L, 300L) // 시작 속도 = 손가락 속도
-                interpolator = DecelerateInterpolator()
-            } else {
-                duration = (360L * dist / h.coerceAtLeast(1f)).toLong().coerceIn(160L, 440L)
-                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-            }
-            addUpdateListener { applyBarOffset(it.animatedValue as Float, h, moveWeb) }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(a: Animator) { cancelled = true; if (!moveWeb) applyBarOffset(0f, h) }
-                override fun onAnimationEnd(a: Animator) {
-                    if (!cancelled) {
-                        applyBarOffset(if (full) 0f else h, h)
-                        applySystemBars(full)
-                    }
-                }
-            })
-            start()
-        }
-    }
-
-    private fun setFull(v: Boolean) {
-        if (v && editMode) return
-        if (!v && adBlockMode) return
-        if (full == v && abs(barOffset - (if (v) 0f else menuHeightPx(false).toFloat())) < 1f) return
-        fullLockUntil = System.currentTimeMillis() + 300
-        val h = menuHeightPx(applyPadding = !v).coerceAtLeast(1).toFloat()
-        snapBar(hide = v, h = h)
-    }
-
-    private fun visibleH(fullState: Boolean = full): Int {
-        if (fullState) return web.height
-        val barH = if (!full && topBar.height > 0) topBar.height else menuHeightPx()
-        return (web.height - barH - navInset).coerceAtLeast(1)
-    }
-
-    private var atBottomShown = false
-    private fun atBottom() = web.contentHeight > 0 && web.scrollY > 0 &&
-        web.scrollY + web.height - (if (full) 0 else navInset) >= web.contentHeight * density - 80
+    internal var atBottomShown = false
+    internal fun atBottom() = web.contentHeight > 0 && web.scrollY > 0 &&
+        web.scrollY + web.height - (if (bars.full) 0 else bars.navInset) >= web.contentHeight * density - 80
 
     // ---- 스크롤바 ----
     @SuppressLint("ClickableViewAccessibility")
-    private fun initScrollBar() {
+    internal fun initScrollBar() {
         track = findViewById(R.id.scrollTrack)
         thumb = findViewById(R.id.scrollThumb)
         val thumbBg = GradientDrawable().apply { cornerRadius = 3 * density; setColor(getColor(R.color.thumb_idle)) }
@@ -1077,7 +604,7 @@ class MainActivity : Activity() {
         track.postDelayed(tick, 1000)
     }
 
-    private fun updateThumb() {
+    internal fun updateThumb() {
         val range = web.contentHeight * density - web.height
         if (range <= 0) { thumb.visibility = View.GONE; return }
         thumb.visibility = View.VISIBLE
@@ -1085,9 +612,9 @@ class MainActivity : Activity() {
         thumb.translationY = (web.scrollY / range).coerceIn(0f, 1f) * avail
     }
 
-    private val saveRun = Runnable { savePosNow() }
-    private var lastScrollWork = 0L
-    private fun onScrolled() {
+    internal val saveRun = Runnable { savePosNow() }
+    internal var lastScrollWork = 0L
+    internal fun onScrolled() {
         if (System.currentTimeMillis() < quietUntil && !userScrolling()) { updateThumb(); return }
         val now = SystemClock.uptimeMillis()
         if (now - lastScrollWork < 33) return
@@ -1099,7 +626,7 @@ class MainActivity : Activity() {
         if (saving && curKey != null) { pageHandler.removeCallbacks(saveRun); pageHandler.postDelayed(saveRun, 800) }
     }
 
-    private fun updateBottomState() {
+    internal fun updateBottomState() {
         val b = atBottom()
         if (b != atBottomShown) {
             atBottomShown = b
@@ -1112,8 +639,8 @@ class MainActivity : Activity() {
     }
 
     // ---- 다음화 ----
-    private var lastNextAt = 0L
-    private fun goNext() {
+    internal var lastNextAt = 0L
+    internal fun goNext() {
         if (System.currentTimeMillis() - lastNextAt < 3000) return
         lastNextAt = System.currentTimeMillis()
         nextBtn.visibility = View.GONE
@@ -1126,19 +653,19 @@ class MainActivity : Activity() {
     }
 
     // ---- 페이지 스크롤 & 경계 멈춤 ----
-    private var animTargetY = 0
-    private var maskOn = false
-    private var calmSeconds = 0
-    private var snapInfo: SnapEngine.Parsed? = null
-    private var snapInfoAt = 0L
-    private var analyzeTick = 0
-    private val analyzeRun = Runnable { scheduleAnalysis() }
-    private val rescan = Runnable { analyzer.clear(); scheduleAnalysis() }
+    internal var animTargetY = 0
+    internal var maskOn = false
+    internal var calmSeconds = 0
+    internal var snapInfo: SnapEngine.Parsed? = null
+    internal var snapInfoAt = 0L
+    internal var analyzeTick = 0
+    internal val analyzeRun = Runnable { scheduleAnalysis() }
+    internal val rescan = Runnable { analyzer.clear(); scheduleAnalysis() }
 
-    private fun pageScroll(dir: Int, onDecided: ((Float, Int) -> Unit)? = null) {
-        val finalFull = if (editMode) full else dir > 0
-        val finalH = visibleH(finalFull)
-        setFull(dir > 0)
+    internal fun pageScroll(dir: Int, onDecided: ((Float, Int) -> Unit)? = null) {
+        val finalFull = if (buttons.editMode) bars.full else dir > 0
+        val finalH = bars.visibleH(finalFull)
+        bars.setFull(dir > 0)
         if (dir > 0 && prefs.autoNext && atBottom()) { goNext(); return }
         val dist = (finalH * (if (prefs.two) prefs.pageRatio2 else prefs.pageRatio) / 100f).toInt() * dir
         if (!prefs.snapImg) { animateScroll(dist); onDecided?.invoke(1f, prefs.smoothMs); return }
@@ -1154,7 +681,7 @@ class MainActivity : Activity() {
         onDecided?.invoke(if (d == null || dist == 0) 1f else (abs(d).toFloat() / abs(dist)).coerceIn(0f, 1f), ms)
     }
 
-    private fun setMask(on: Boolean) {
+    internal fun setMask(on: Boolean) {
         maskOn = on
         findViewById<View>(R.id.refDot).visibility = if (on) View.VISIBLE else View.GONE
         listOf(R.id.maskTop, R.id.maskBottom).forEach {
@@ -1162,15 +689,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private val hideMask = Runnable { setMask(false) }
-    private fun flowTick() {
+    internal val hideMask = Runnable { setMask(false) }
+    internal fun flowTick() {
         if (!prefs.calmMode) return
         if (!maskOn) setMask(true)
         appHandler.removeCallbacks(hideMask)
         appHandler.postDelayed(hideMask, 350)
     }
 
-    private fun animateScroll(dist: Int, ms: Int = prefs.smoothMs) {
+    internal fun animateScroll(dist: Int, ms: Int = prefs.smoothMs) {
         pageAnim?.cancel()
         animTargetY = web.scrollY + dist
         if (ms == 0) { web.scrollBy(0, dist); return }
@@ -1187,7 +714,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun scheduleAnalysis() {
+    internal fun scheduleAnalysis() {
         if (!prefs.snapImg || web.progress < 100) return
         web.evaluateJavascript("window.__cvImgs?window.__cvImgs():''") { r ->
             val p = SnapEngine.parseImgs(r) ?: return@evaluateJavascript
@@ -1203,7 +730,7 @@ class MainActivity : Activity() {
     }
 
     // ---- 자동 스크롤 ----
-    private val frame = object : Choreographer.FrameCallback {
+    internal val frame = object : Choreographer.FrameCallback {
         var last = 0L; var acc = 0f; var t0 = 0L
         override fun doFrame(t: Long) {
             if (!auto) return
@@ -1219,7 +746,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private val pageAutoRun = object : Runnable {
+    internal val pageAutoRun = object : Runnable {
         override fun run() {
             if (!auto) return
             if (atBottom()) {
@@ -1239,7 +766,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun applyAuto(v: Boolean) {
+    internal fun applyAuto(v: Boolean) {
         if (auto == v) return
         auto = v
         autoBtn.text = if (v) "stop" else "auto"
@@ -1255,19 +782,19 @@ class MainActivity : Activity() {
     }
 
     // ---- 웹툰 기록 / 이어보기 ----
-    private var curKey: String? = null
-    private var saving = false
-    private var lastTitle = ""
-    private var titleStable = 0
-    private var titleFresh = true
+    internal var curKey: String? = null
+    internal var saving = false
+    internal var lastTitle = ""
+    internal var titleStable = 0
+    internal var titleFresh = true
 
-    private val hideNotice = Runnable {
+    internal val hideNotice = Runnable {
         val v = findViewById<View>(R.id.noticeView)
         if (prefs.calmMode) v.visibility = View.GONE
         else v.animate().alpha(0f).translationY(12 * density).setDuration(180).withEndAction { v.visibility = View.GONE }.start()
     }
 
-    private fun showNotice(title: String, sub: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+    internal fun showNotice(title: String, sub: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
         val v = findViewById<View>(R.id.noticeView)
         findViewById<TextView>(R.id.noticeTitle).text = title
         findViewById<TextView>(R.id.noticeSub).apply { text = sub ?: ""; visibility = if (sub.isNullOrEmpty()) View.GONE else View.VISIBLE }
@@ -1286,7 +813,7 @@ class MainActivity : Activity() {
         appHandler.postDelayed(hideNotice, 7000)
     }
 
-    private fun showSeriesNotice(key: String, seriesList: List<ViewerStore.Series>) {
+    internal fun showSeriesNotice(key: String, seriesList: List<ViewerStore.Series>) {
         if (curKey != key) return
         val here = ViewerStore.cleanUrl(web.url) ?: return
         val sr = seriesList.firstOrNull { ViewerStore.baseOf(it).isNotEmpty() && ViewerStore.baseOf(it) == here } ?: return
@@ -1295,10 +822,10 @@ class MainActivity : Activity() {
             sr.name,
             "${sr.last}화까지 봄" + if (sr.max > sr.last) " · 최대 ${sr.max}화" else "",
             if (lastUrl.isNotEmpty() && ViewerStore.cleanUrl(lastUrl) != here) "이어보기" else null
-        ) { go(lastUrl) }
+        ) { urlBar.go(lastUrl) }
     }
 
-    private fun checkTitle() {
+    internal fun checkTitle() {
         val url = web.url
         if (url.isNullOrEmpty() || url == "about:blank" || !titleFresh) return
         val title = web.title ?: ""
@@ -1334,7 +861,7 @@ class MainActivity : Activity() {
         saving = true
     }
 
-    private fun savePosNow(sync: Boolean = false) {
+    internal fun savePosNow(sync: Boolean = false) {
         val k = curKey ?: return
         if (!saving || web.scrollY <= 0) return
         val y = web.scrollY
@@ -1343,20 +870,20 @@ class MainActivity : Activity() {
     }
 
     // ---- 시트 열기 ----
-    private fun sheetWidth() = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
-    private fun rootHeight() = findViewById<View>(R.id.root).height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+    internal fun sheetWidth() = if (rootW > 0) rootW else resources.displayMetrics.widthPixels
+    internal fun rootHeight() = findViewById<View>(R.id.root).height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
 
-    private fun openHistory() {
+    internal fun openHistory() {
         activeDialog?.dismiss()
-        activeDialog = Sheets.showHistory(this, store, appHandler, sheetWidth(), rootHeight()) { go(it) }
+        activeDialog = Sheets.showHistory(this, store, appHandler, sheetWidth(), rootHeight()) { urlBar.go(it) }
     }
 
-    private fun openBookmarks() {
+    internal fun openBookmarks() {
         activeDialog?.dismiss()
-        activeDialog = Sheets.showBookmarks(this, store, appHandler, sheetWidth(), rootHeight(), { web.url }, { web.title }) { go(it) }
+        activeDialog = Sheets.showBookmarks(this, store, appHandler, sheetWidth(), rootHeight(), { web.url }, { web.title }) { urlBar.go(it) }
     }
 
-    private fun openSettings() {
+    internal fun openSettings() {
         activeDialog?.dismiss()
         activeDialog = Sheets.showSettings(
             this, prefs, sheetWidth(), rootHeight(),
@@ -1368,16 +895,16 @@ class MainActivity : Activity() {
                 onSnapEnabled = { scheduleAnalysis() },
                 onColorTolChanged = { appHandler.removeCallbacks(rescan); appHandler.postDelayed(rescan, 700) },
                 onOpenRegionEditor = {
-                    regionEditor.show(findViewById(R.id.root), web, insetL, insetR, if (full) 0 else navInset)
+                    regionEditor.show(findViewById(R.id.root), web, bars.insetL, bars.insetR, if (bars.full) 0 else bars.navInset)
                 },
-                onBtnSizeChanged = { applyBtnSize() },
-                onBtnAlphaChanged = { applyBtnAlpha() },
-                onResetBtns = { resetBtnPositions() },
+                onBtnSizeChanged = { buttons.applyBtnSize() },
+                onBtnAlphaChanged = { buttons.applyAlpha() },
+                onResetBtns = { buttons.resetPositions() },
                 onVideoOrientChanged = { video.reorient() },
                 onOpenAdBlocker = {
                     appHandler.postDelayed({
                         web.evaluateJavascript(WebScripts.buildMainScript(prefs.two, prefs.rtl, prefs.gap), null)
-                        setFull(true)
+                        bars.setFull(true)
                         web.evaluateJavascript("window.__cvEx&&window.__cvEx(true)", null)
                     }, 400)
                 },
