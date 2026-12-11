@@ -8,7 +8,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import android.widget.SeekBar
 import android.widget.TextView
+import androidx.media3.exoplayer.ExoPlayer
 import kotlin.math.abs
 
 /**
@@ -18,6 +20,8 @@ import kotlin.math.abs
  * - 가로 스와이프: 탐색(±초, 속도는 [seekSec]로 조절)
  * - 세로 스와이프: 왼쪽 절반 = 화면 밝기, 오른쪽 절반 = 음량
  * - 상단 칩: 화면 맞춤(가로/세로/전체) · 탐색 속도 순환
+ * - 하단 진행바(앱 플레이어 재생 중): 현재/전체 시간, 끌어서 이동, 라이브면 LIVE
+ * - 칩·진행바는 2초 뒤 자동 숨김, 한 번 톡하면 다시 표시(진행바 끄는 동안은 유지)
  * 탭 등 나머지 터치는 영상 페이지의 자체 컨트롤로 그대로 전달한다(앱 플레이어로 재생 중이면 탭 = 재생/일시정지).
  */
 class VideoLayer(
@@ -58,15 +62,91 @@ class VideoLayer(
         setOnClickListener { onClick(it) }
     }
     private val fitChip = chip {
-        this.fit = (this.fit + 1) % 3; refreshChips(); onFit(this.fit)
+        this.fit = (this.fit + 1) % 3; refreshChips(); onFit(this.fit); showControls()
     }
     private val speedChip = chip {
         val i = speeds.indexOf(seekSec).let { if (it < 0) 2 else it }
-        seekSec = speeds[(i + 1) % speeds.size]; refreshChips(); onSeekSecChanged(seekSec)
+        seekSec = speeds[(i + 1) % speeds.size]; refreshChips(); onSeekSecChanged(seekSec); showControls()
     }
     private val row = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
+    }
+
+    private fun timeText() = TextView(context).apply {
+        setTextColor(Color.WHITE); textSize = 12f; setShadowLayer(4f, 0f, 0f, Color.BLACK)
+    }
+    private val posText = timeText()
+    private val durText = timeText()
+    private var player: ExoPlayer? = null
+    private var dragging = false
+    private val seekBar = SeekBar(context).apply {
+        max = 1000
+        progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) durMs()?.let { posText.text = fmt(it * p / 1000) }
+            }
+            override fun onStartTrackingTouch(s: SeekBar) { dragging = true; this@VideoLayer.removeCallbacks(hideRun) }
+            override fun onStopTrackingTouch(s: SeekBar) {
+                dragging = false
+                durMs()?.let { d -> player?.seekTo(d * s.progress / 1000) }
+                showControls()
+            }
+        })
+    }
+    private val bar = android.widget.LinearLayout(context).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(0x66000000)
+        setPadding((12 * d).toInt(), (4 * d).toInt(), (12 * d).toInt(), (4 * d).toInt())
+        addView(posText)
+        addView(seekBar, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        addView(durText)
+        visibility = GONE
+    }
+
+    private fun live() = player?.isCurrentMediaItemLive == true
+    private fun durMs(): Long? = player?.duration?.takeIf { it > 0 && it != androidx.media3.common.C.TIME_UNSET && !live() }
+
+    private fun fmt(ms: Long): String {
+        val t = (ms / 1000).coerceAtLeast(0)
+        val h = t / 3600; val m = t % 3600 / 60; val s = t % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            val dur = durMs()
+            seekBar.isEnabled = dur != null
+            if (!dragging) {
+                posText.text = fmt(p.currentPosition)
+                seekBar.progress = if (dur != null) (p.currentPosition * 1000 / dur).toInt() else 0
+                seekBar.secondaryProgress = if (dur != null) (p.bufferedPosition * 1000 / dur).toInt() else 0
+            }
+            durText.text = when { live() -> "LIVE"; dur != null -> fmt(dur); else -> "--:--" }
+            postDelayed(this, 500)
+        }
+    }
+
+    /** 앱 플레이어 연결(진행바 표시). null이면 진행바 걷어냄 */
+    fun setPlayer(p: ExoPlayer?) {
+        player = p
+        removeCallbacks(tick)
+        if (p != null) { post(tick); showControls() } else bar.visibility = GONE
+    }
+
+    private val hideRun = Runnable {
+        if (!dragging) { row.visibility = GONE; bar.visibility = GONE }
+    }
+
+    private fun showControls() {
+        row.visibility = VISIBLE
+        if (player != null) bar.visibility = VISIBLE
+        removeCallbacks(hideRun)
+        postDelayed(hideRun, 2000)
     }
 
     private var webView: android.view.View? = null
@@ -90,7 +170,14 @@ class VideoLayer(
         setBackgroundColor(Color.BLACK)
         addView(label, LayoutParams(-2, -2, Gravity.CENTER))
         addView(row, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (12 * d).toInt(); rightMargin = (12 * d).toInt() })
+        addView(bar, LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = (12 * d).toInt() })
         refreshChips()
+        showControls()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick); removeCallbacks(hideRun)
+        super.onDetachedFromWindow()
     }
 
     private var qualityChip: TextView? = null
@@ -100,7 +187,7 @@ class VideoLayer(
         val hs = intArrayOf(0, 720, 480, 360)
         var i = hs.indexOf(cur).coerceAtLeast(0)
         fun name() = if (hs[i] == 0) "화질 자동" else "${hs[i]}p"
-        val c = chip { i = (i + 1) % hs.size; (it as TextView).text = name(); onChange(hs[i]) }
+        val c = chip { i = (i + 1) % hs.size; (it as TextView).text = name(); onChange(hs[i]); showControls() }
         c.text = name()
         qualityChip = c
         row.addView(c, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
@@ -123,14 +210,14 @@ class VideoLayer(
             MotionEvent.ACTION_POINTER_DOWN -> multi = true
             MotionEvent.ACTION_DOWN -> {
                 tapX = e.x; tapY = e.y; tapMoved = false; multi = false
-                tapOnUi = isInside(row, e.x, e.y)
+                tapOnUi = isInside(row, e.x, e.y) || isInside(bar, e.x, e.y)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (abs(e.x - tapX) > slop || abs(e.y - tapY) > slop) tapMoved = true
             }
             MotionEvent.ACTION_UP -> {
                 if (!tapMoved && !multi && mode == 0 && !tapOnUi) {
-                    row.visibility = if (row.visibility == VISIBLE) GONE else VISIBLE
+                    if (row.visibility == VISIBLE) hideRun.run() else showControls()
                     onTap?.invoke()
                 }
             }
@@ -143,7 +230,7 @@ class VideoLayer(
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; mode = 0 }
-            MotionEvent.ACTION_MOVE -> if (mode == 0 && e.pointerCount == 1) {
+            MotionEvent.ACTION_MOVE -> if (mode == 0 && e.pointerCount == 1 && !tapOnUi) {
                 val dx = e.x - downX; val dy = e.y - downY
                 if (abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) mode = 1
                 else if (abs(dy) > slop * 2 && abs(dy) > abs(dx) * 1.5f) {

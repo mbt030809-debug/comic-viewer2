@@ -210,6 +210,7 @@ class VideoController(
         me = p
         native = p
         l.setNative(p.view)
+        l.setPlayer(p.player)
         l.onTap = { native?.toggle() }
         l.removeQuality()
         l.addQuality(prefs.videoMaxH) { hh -> prefs.videoMaxH = hh; native?.setMaxHeight(hh) }
@@ -222,7 +223,7 @@ class VideoController(
     private fun dropNative() {
         val p = native ?: return
         native = null
-        layer?.let { it.setNative(null); it.onTap = null; it.removeQuality() }
+        layer?.let { it.setNative(null); it.setPlayer(null); it.onTap = null; it.removeQuality() }
         p.release()
     }
 
