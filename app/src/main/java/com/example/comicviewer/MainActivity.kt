@@ -243,7 +243,10 @@ class MainActivity : Activity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            offscreenPreRaster = true                  // 화면 밖도 미리 그려 빠른 스크롤 시 빈 화면 줄임
+            mediaPlaybackRequiresUserGesture = false   // 영상 play()가 탭 없이 바로 시작
         }
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         web.addJavascriptInterface(object {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
