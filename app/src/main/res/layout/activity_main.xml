@@ -21,16 +21,16 @@
                     android:padding="7dp" android:src="@drawable/ic_back" android:tint="@color/txt"
                     android:background="@drawable/bg_icon_btn" android:contentDescription="뒤로" />
                 <LinearLayout android:id="@+id/urlPill" android:layout_width="0dp" android:layout_weight="1"
-                    android:layout_height="32dp" android:layout_marginStart="4dp" android:layout_marginEnd="4dp"
+                    android:layout_height="wrap_content" android:minHeight="32dp" android:layout_marginStart="4dp" android:layout_marginEnd="4dp"
                     android:orientation="horizontal" android:gravity="center_vertical"
                     android:paddingStart="10dp" android:paddingEnd="6dp" android:background="@drawable/bg_field">
                     <ImageView android:id="@+id/urlLock" android:layout_width="13dp" android:layout_height="13dp"
                         android:src="@drawable/ic_lock" android:tint="@color/txt3" android:importantForAccessibility="no" />
                     <AutoCompleteTextView android:id="@+id/urlInput" android:layout_width="0dp" android:layout_weight="1"
-                        android:layout_height="match_parent" android:background="@null" android:hint="웹 주소 입력"
+                        android:layout_height="wrap_content" android:background="@null" android:hint="웹 주소 입력"
                         android:inputType="textUri" android:imeOptions="actionGo|flagNoExtractUi" android:singleLine="true" android:ellipsize="end" android:gravity="center_vertical"
                         android:textSize="13sp" android:textColor="@color/txt" android:textColorHint="@color/txt3"
-                        android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingTop="0dp" android:paddingBottom="0dp"
+                        android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingTop="4dp" android:paddingBottom="4dp"
                         android:includeFontPadding="false" android:selectAllOnFocus="true" />
                 </LinearLayout>
                 <ImageView android:id="@+id/goBtn" android:layout_width="32dp" android:layout_height="32dp"
