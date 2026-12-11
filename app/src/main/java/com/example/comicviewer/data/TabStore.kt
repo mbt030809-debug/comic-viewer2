@@ -72,9 +72,9 @@ class TabStore(private val prefs: SharedPreferences) {
         return wasActive
     }
 
-    fun updateActive(url: String? = null, title: String? = null): Boolean {
-        if (tabs.isEmpty()) return false
-        val cur = active
+    /** 그 탭(id)의 주소·제목만 고친다. 탭마다 웹 화면이 따로라 '지금 탭'이 아니라 자기 탭에 써야 한다 */
+    fun update(id: Long, url: String? = null, title: String? = null): Boolean {
+        val cur = tabs.firstOrNull { it.id == id } ?: return false
         var changed = false
         if (!url.isNullOrEmpty() && url != "about:blank" && cur.url != url) {
             cur.url = url

@@ -61,23 +61,22 @@ class TabBar(private val a: MainActivity) {
     }
 
     private fun switchTo(id: Long) {
-        a.history.savePosNow(sync = true)
-        val t = a.tabStore.select(id) ?: return
+        a.tabStore.select(id) ?: return
         render()
-        a.urlBar.go(t.url)
+        a.webs.show(id)
     }
 
     fun add() {
-        a.history.savePosNow(sync = true)
         val t = a.tabStore.add()
         render()
-        a.urlBar.go(t.url)
+        a.webs.show(t.id)
         a.urlBar.input.requestFocus()
     }
 
     private fun closeTab(id: Long) {
         val wasActive = a.tabStore.remove(id)
         render()
-        if (wasActive) a.urlBar.go(a.tabStore.active.url)
+        if (wasActive) a.webs.show(a.tabStore.activeId)
+        a.webs.close(id)
     }
 }

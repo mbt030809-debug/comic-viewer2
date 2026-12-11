@@ -26,6 +26,7 @@ import com.example.comicviewer.R
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.BypassProxy
 import com.example.comicviewer.domain.WebScripts
+import com.example.comicviewer.video.StreamCatcher
 import com.example.comicviewer.video.VideoScripts
 import java.io.ByteArrayInputStream
 
@@ -34,8 +35,6 @@ import java.io.ByteArrayInputStream
  * 차단 사이트 우회 학습, 두쪽 보기·광고 제거 스크립트 주입, 주소 기록.
  */
 class Browser(private val a: MainActivity) {
-    private var earlyAdInjected = false
-
     private var lastNavUrl: String? = null
 
     private val bypassReload = Runnable {
@@ -66,73 +65,81 @@ class Browser(private val a: MainActivity) {
 
     var adBlockMode = false
 
+    /**
+     * 웹 화면 하나를 설정한다. 탭마다 따로 부르며, 콜백은 자기 탭([tabId])에만 쓰고
+     * 화면에 보이는 웹([MainActivity.web])일 때만 주소창·읽기·영상 등 화면 기능을 건드린다.
+     */
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-    fun setupWebView() {
-        a.web.isVerticalScrollBarEnabled = false
-        a.web.isHorizontalScrollBarEnabled = false
-        a.web.settings.apply {
+    fun setupWebView(w: WebView, tabId: Long, catcher: StreamCatcher) {
+        var earlyAdInjected = false
+        fun shown() = w === w
+        w.isVerticalScrollBarEnabled = false
+        w.isHorizontalScrollBarEnabled = false
+        w.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             offscreenPreRaster = true                  // 화면 밖도 미리 그려 빠른 스크롤 시 빈 화면 줄임
             mediaPlaybackRequiresUserGesture = false   // 영상 play()가 탭 없이 바로 시작
         }
-        if (Build.VERSION.SDK_INT >= 26) a.web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(a.web, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
-        a.web.addJavascriptInterface(object {
+            WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
+        w.addJavascriptInterface(object {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
                 a.adStore.syncHost(host, urlsJson)
             }
             /** 영상 주소 수집기(MEDIA_HOOK) 알림: kind = hls / dash / file / drm */
             @JavascriptInterface
-            fun mediaFound(url: String, kind: String, frame: String) = a.catcher.onFound(url, kind, frame)
+            fun mediaFound(url: String, kind: String, frame: String) = catcher.onFound(url, kind, frame)
             @JavascriptInterface
-            fun videoTime(t: Double) { a.catcher.lastTime = t }
+            fun videoTime(t: Double) { catcher.lastTime = t }
             @JavascriptInterface
-            fun videoPicked(on: Boolean) { a.runOnUiThread { a.buttons.videoPicked = on; a.buttons.applyEditVisual() } }
+            fun videoPicked(on: Boolean) { if (shown()) a.runOnUiThread { a.buttons.videoPicked = on; a.buttons.applyEditVisual() } }
             @JavascriptInterface
             fun toggleMenu() {
-                a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
+                if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
             }
             @JavascriptInterface
             fun videoResult(ok: Boolean) {
-                if (!ok) a.runOnUiThread { Toast.makeText(a, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
+                if (!ok && shown()) a.runOnUiThread { Toast.makeText(a, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
             }
             @JavascriptInterface
             fun setAdMode(on: Boolean) {
-                a.runOnUiThread {
+                if (shown()) a.runOnUiThread {
                     adBlockMode = on
                     if (on) a.bars.showFull(true) else a.bars.showFull(false)
                 }
             }
         }, "__cvBridge")
-        CookieManager.getInstance().setAcceptThirdPartyCookies(a.web, true)
-        BandAnalyzer.userAgent = a.web.settings.userAgentString
-        a.web.webChromeClient = object : WebChromeClient() {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        BandAnalyzer.userAgent = w.settings.userAgentString
+        w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(v: WebView, p: Int) {
-                a.urlBar.showLoad(p)
+                if (shown()) a.urlBar.showLoad(p)
                 if (p >= 20 && !earlyAdInjected) {
                     earlyAdInjected = true
                     v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
                     v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 }
             }
-            override fun onShowCustomView(view: View, cb: CustomViewCallback) = a.video.show(view, cb)
-            override fun onHideCustomView() { a.video.exit(fromWeb = true) }
+            override fun onShowCustomView(view: View, cb: CustomViewCallback) {
+                if (shown()) a.video.show(view, cb) else cb.onCustomViewHidden()
+            }
+            override fun onHideCustomView() { if (shown()) a.video.exit(fromWeb = true) }
             override fun onReceivedTitle(v: WebView, t: String?) {
-                a.history.titleFresh = true
-                if (a.tabStore.updateActive(title = t)) a.tabs.render()
+                if (shown()) a.history.titleFresh = true
+                if (a.tabStore.update(tabId, title = t)) a.tabs.render()
             }
         }
-        a.web.webViewClient = object : WebViewClient() {
+        w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                 if (!r.isForMainFrame && a.adStore.isBlocked(r.url?.toString())) {
                     return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 // 요청 헤더(Referer·Origin·토큰 등)를 기억해 두고 앱 플레이어가 같은 헤더로 받게 한다
-                a.catcher.onRequest(r.url.toString(), r.url?.path, r.requestHeaders)
+                catcher.onRequest(r.url.toString(), r.url?.path, r.requestHeaders)
                 return null
             }
             override fun onPageCommitVisible(v: WebView, u: String) {
@@ -141,43 +148,37 @@ class Browser(private val a: MainActivity) {
                 v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
-                if (!a.prefs.two) injectAdRules()
+                if (!a.prefs.two) injectAdRules(v)
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
-                a.catcher.reset()
-                adBlockMode = false
-                a.buttons.videoPicked = false; a.buttons.applyEditVisual()
-                a.pageHandler.removeCallbacksAndMessages(null)
-                a.reader.snapInfo = null
-                a.analyzer.cancelPending()
+                catcher.reset()
+                syncUrl(u, tabId, shown())
+                if (!shown()) return
+                resetPageState()
                 a.history.curKey = null
                 a.history.saving = false
                 a.history.titleStable = 0
                 a.history.titleFresh = false
-                a.reader.atBottomShown = false
-                a.nextBtn.visibility = View.GONE
-                a.reader.pageAnim?.cancel()
-                a.reader.stopHold()
-                syncUrl(u)
                 if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(lastNavUrl?.let { Uri.parse(it).host }, true)
                 else lastNavUrl = u
-                a.pageHandler.postDelayed({ if (a.web.progress < 100) a.urlBar.showLoad(100) }, 15000)
+                a.pageHandler.postDelayed({ if (w.progress < 100) a.urlBar.showLoad(100) }, 15000)
                 for (i in 1..8) a.pageHandler.postDelayed({ a.history.checkTitle() }, 1000L * i)
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
-                syncUrl(u)
-                if (a.buttons.videoPicked) { a.buttons.videoPicked = false; a.buttons.applyEditVisual() }
+                syncUrl(u, tabId, shown())
+                if (shown() && a.buttons.videoPicked) { a.buttons.videoPicked = false; a.buttons.applyEditVisual() }
             }
             override fun onPageFinished(v: WebView, u: String) {
-                a.history.titleFresh = true
-                syncUrl(u)
-                if (a.tabStore.updateActive(url = u, title = v.title)) a.tabs.render()
-                injectScript()
+                syncUrl(u, tabId, shown())
+                if (a.tabStore.update(tabId, title = v.title)) a.tabs.render()
+                injectScript(v)
                 v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PRELOAD, null)
+                if (!shown()) return
+                a.history.titleFresh = true
                 a.pageHandler.postDelayed({ a.history.checkTitle() }, 300)
                 if (a.reader.resumeAuto) {
                     a.reader.resumeAuto = false
@@ -189,7 +190,7 @@ class Browser(private val a: MainActivity) {
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (e.errorCode in BLOCK_ERRORS && learnBlocked(r.url.host, r.isForMainFrame)) return
-                if (r.isForMainFrame) Toast.makeText(a, "로드 실패 · ${e.description}", Toast.LENGTH_SHORT).show()
+                if (r.isForMainFrame && shown()) Toast.makeText(a, "로드 실패 · ${e.description}", Toast.LENGTH_SHORT).show()
             }
             override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: SslError) {
                 learnBlocked(Uri.parse(e.url).host, false) // 통신사 DNS 변조로 다른 서버 인증서가 온 경우
@@ -200,15 +201,30 @@ class Browser(private val a: MainActivity) {
                 return s != "http" && s != "https"
             }
         }
-        a.bars.attachDrag()
-        a.web.setOnScrollChangeListener { _, _, _, _, _ -> a.reader.onScrolled() }
+        a.bars.attachDrag(w)
+        w.setOnScrollChangeListener { _, _, _, _, _ -> if (shown()) a.reader.onScrolled() }
     }
 
-    fun syncUrl(u: String?) {
+    /** 페이지가 바뀌거나 다른 탭으로 넘어갈 때 읽기·영상 버튼 상태를 비운다 */
+    fun resetPageState() {
+        adBlockMode = false
+        a.buttons.videoPicked = false; a.buttons.applyEditVisual()
+        a.pageHandler.removeCallbacksAndMessages(null)
+        a.reader.snapInfo = null
+        a.analyzer.cancelPending()
+        a.reader.atBottomShown = false
+        a.nextBtn.visibility = View.GONE
+        a.reader.pageAnim?.cancel()
+        a.reader.stopHold()
+    }
+
+    /** 주소를 그 탭에만 기록. 보이는 탭이면 주소창·방문 기록도 갱신 */
+    fun syncUrl(u: String?, tabId: Long = a.tabStore.activeId, shown: Boolean = true) {
         if (u.isNullOrEmpty() || u == "about:blank") return
+        if (a.tabStore.update(tabId, url = u)) a.tabs.render()
+        if (!shown) return
         a.prefs.lastUrl = u
         a.prefs.addVisit(u)
-        if (a.tabStore.updateActive(url = u)) a.tabs.render()
         a.urlBar.showUrl(u)
     }
 
@@ -217,17 +233,17 @@ class Browser(private val a: MainActivity) {
         if (was && !v) a.web.reload() else injectScript()
     }
 
-    fun injectScript() {
-        a.reader.snapInfo = null
-        if (!a.prefs.two) { injectAdRules(); return }
-        a.reader.quietUntil = System.currentTimeMillis() + 9000
-        a.web.evaluateJavascript(WebScripts.buildMainScript(a.prefs.two, a.prefs.rtl, a.prefs.gap), null)
+    fun injectScript(w: WebView = a.web) {
+        if (w === a.web) a.reader.snapInfo = null
+        if (!a.prefs.two) { injectAdRules(w); return }
+        if (w === a.web) a.reader.quietUntil = System.currentTimeMillis() + 9000
+        w.evaluateJavascript(WebScripts.buildMainScript(a.prefs.two, a.prefs.rtl, a.prefs.gap), null)
     }
 
     /** 한쪽 보기에서도 이 사이트에 저장된 광고 제거 규칙이 있으면 규칙 적용 스크립트를 넣는다(없으면 아무것도 안 함) */
-    fun injectAdRules() {
-        a.web.evaluateJavascript(WebScripts.HAS_AD_RULES) { r ->
-            if (r == "true" && !a.prefs.two) a.web.evaluateJavascript(WebScripts.buildMainScript(false, a.prefs.rtl, a.prefs.gap), null)
+    fun injectAdRules(w: WebView = a.web) {
+        w.evaluateJavascript(WebScripts.HAS_AD_RULES) { r ->
+            if (r == "true" && !a.prefs.two) w.evaluateJavascript(WebScripts.buildMainScript(false, a.prefs.rtl, a.prefs.gap), null)
         }
     }
 }

@@ -97,6 +97,7 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
  if(d.__cv=='pause'){window.__cvHold=1;all(function(v){if(!v.paused){v.__cvPaused=1;v.pause()}})}
  else if(d.__cv=='resume'){window.__cvHold=0;all(function(v){if(v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();try{v.currentTime=d.t}catch(x){}
    if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}})}
+ else if(d.__cv=='unhold'){window.__cvHold=0;all(function(v){v.__cvPaused=0})}
  else if(d.__cv=='solo'){all(function(v){if(v.__cvId!==d.id&&!v.paused){try{v.pause()}catch(x){}}})}
  else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
   if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
@@ -105,6 +106,12 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
 
     /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
     const val FRAMES_PAUSE = "window.postMessage({__cv:'pause'},'*')"
+
+    /** 탭을 가릴 때: 모든 프레임의 영상·소리를 멈추고 다시 재생되지 않게 잡아 둔다 */
+    const val TAB_HIDE = "window.postMessage({__cv:'pause'},'*');[].forEach.call(document.querySelectorAll('audio'),function(m){try{m.pause()}catch(x){}})"
+
+    /** 탭을 다시 보일 때: 잡아 둔 것만 풀고 자동 재생은 하지 않는다 */
+    const val TAB_SHOW = "window.postMessage({__cv:'unhold'},'*')"
 
     /** [FRAMES_PAUSE]로 멈춘 영상만 위치 맞춰 이어 재생 */
     fun framesResume(t: Double, play: Boolean) = "window.postMessage({__cv:'resume',t:$t,play:$play},'*')"

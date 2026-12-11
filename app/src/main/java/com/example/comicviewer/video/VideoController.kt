@@ -25,12 +25,15 @@ import org.json.JSONTokener
  */
 class VideoController(
     private val act: Activity,
-    private val web: WebView,
+    /** 지금 보이는 탭의 웹 화면과 그 탭의 영상 주소 수집기(탭을 바꾸면 따라 바뀜) */
+    private val webOf: () -> WebView,
     private val prefs: AppPrefs,
-    private val catcher: StreamCatcher,
+    private val catcherOf: () -> StreamCatcher,
     /** true = 전체화면 영상 시작(바 숨김), false = 원래 화면 상태로 복원 */
     private val onBars: (Boolean) -> Unit
 ) {
+    private val web: WebView get() = webOf()
+    private val catcher: StreamCatcher get() = catcherOf()
     private val h = Handler(Looper.getMainLooper())
     private var layer: VideoLayer? = null
     private var webView: View? = null

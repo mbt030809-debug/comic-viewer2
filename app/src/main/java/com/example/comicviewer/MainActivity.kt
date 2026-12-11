@@ -70,6 +70,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.example.comicviewer.browser.Browser
+import com.example.comicviewer.browser.TabWebs
 import com.example.comicviewer.chrome.Bars
 import com.example.comicviewer.chrome.TabBar
 import com.example.comicviewer.chrome.UrlBar
@@ -110,6 +111,7 @@ class MainActivity : Activity() {
     internal val reader = Scroller(this)
     internal val history = ReadHistory(this)
     internal val browser = Browser(this)
+    internal val webs = TabWebs(this)
 
     internal lateinit var web: WebView
     internal lateinit var autoBtn: Button
@@ -152,7 +154,7 @@ class MainActivity : Activity() {
         }
 
         web = findViewById(R.id.web)
-        video = VideoController(this, web, prefs, catcher) { on -> bars.applySystemBars(if (on) true else bars.full) }
+        video = VideoController(this, { web }, prefs, { catcher }) { on -> bars.applySystemBars(if (on) true else bars.full) }
         urlBar.init()
         bars.init()
         autoBtn = findViewById(R.id.autoBtn)
@@ -161,7 +163,6 @@ class MainActivity : Activity() {
 
         applyKeepOn()
         reader.initScrollBar()
-        browser.setupWebView()
         setupToolbarButtons()
 
         updateTwoBtn()
@@ -196,6 +197,7 @@ class MainActivity : Activity() {
         val shared = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT)
         val initialTab = if (!shared.isNullOrBlank()) tabStore.add(shared) else tabStore.ensureInitial(prefs.lastUrl ?: "https://www.google.com")
         tabs.render()
+        webs.attachFirst(initialTab.id)
         urlBar.go(initialTab.url)
     }
 
@@ -229,7 +231,7 @@ class MainActivity : Activity() {
         browser.injectScript()
     }
 
-    internal val catcher = StreamCatcher()
+    internal var catcher = StreamCatcher()  // 보이는 탭의 것(탭마다 따로, [TabWebs]가 바꿈)
     internal lateinit var video: VideoController
 
     override fun onDestroy() {
@@ -247,8 +249,14 @@ class MainActivity : Activity() {
         reader.stopHold()
         pageHandler.removeCallbacksAndMessages(null)
         appHandler.removeCallbacksAndMessages(null)
+        webs.destroyAll()
         web.destroy()
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        webs.onTrimMemory(level)
     }
 
     override fun onPause() {
@@ -267,6 +275,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        webs.onResume()
     }
 
     @Deprecated("")

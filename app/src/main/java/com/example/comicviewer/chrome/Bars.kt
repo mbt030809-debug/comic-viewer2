@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.os.Build
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.webkit.WebView
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
@@ -188,7 +189,7 @@ class Bars(private val a: MainActivity) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun attachDrag() {
+    fun attachDrag(w: WebView) {
         val vc = ViewConfiguration.get(a)
         val touchSlop = vc.scaledTouchSlop
         val minFling = vc.scaledMinimumFlingVelocity
@@ -196,7 +197,7 @@ class Bars(private val a: MainActivity) {
         var downRawX = 0f; var downRawY = 0f; var lastRawY = 0f; var lastDy = 0f
         var draggingBar = false; var barMoved = false; var barH = 0f
         var vt: VelocityTracker? = null
-        a.web.setOnTouchListener { _, e ->
+        w.setOnTouchListener { _, e ->
             // rawY 기준으로 속도 추적(툴바 이동 중에도 진짜 손가락 플링 속도 보존)
             val rawEv = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
             when (e.actionMasked) {
