@@ -59,7 +59,7 @@ object BypassProxy {
         }
     }
 
-    private fun persist(h: String, ips: List<InetAddress>) {
+    @Synchronized private fun persist(h: String, ips: List<InetAddress>) {
         val p = prefs ?: return
         val o = runCatching { JSONObject(p.getString("dns_cache", null) ?: "{}") }.getOrNull()
             ?.takeIf { it.length() < 300 } ?: JSONObject()
