@@ -12,6 +12,10 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
@@ -89,6 +93,27 @@ object BypassProxy {
         return true
     }
 
+    /** 이 호스트를 우회 프록시로 보낼지(WebView 규칙과 같은 기준) */
+    private fun uses(host: String): Boolean {
+        val d = domainOf(host) ?: return false
+        return !reverse || d in hosts
+    }
+
+    /** 앱이 직접 여는 HTTP 연결(단색 띠 분석 이미지 등)도 WebView와 같은 기준으로 우회 프록시를 거치게 한다. */
+    private fun installSelector(port: Int) {
+        val def = ProxySelector.getDefault()
+        val local = listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
+        ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> {
+                val h = uri.host
+                return if (on && h != null && uses(h)) local else def?.select(uri) ?: listOf(Proxy.NO_PROXY)
+            }
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, e: java.io.IOException?) {
+                if (def != null && uri != null && sa != null && e != null) def.connectFailed(uri, sa, e)
+            }
+        })
+    }
+
     /** a.b.example.com → example.com, x.comic.co.kr → comic.co.kr */
     private fun domainOf(host: String): String? {
         val h = host.lowercase().trim('.')
@@ -104,6 +129,7 @@ object BypassProxy {
         server?.let { return it.localPort }
         val ss = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
         server = ss
+        installSelector(ss.localPort)
         thread(isDaemon = true, name = "bypass-accept") {
             while (true) {
                 val c = try { ss.accept() } catch (_: Exception) { break }
