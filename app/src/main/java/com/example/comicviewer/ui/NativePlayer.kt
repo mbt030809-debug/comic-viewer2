@@ -56,6 +56,7 @@ class NativePlayer(
         player.setVideoTextureView(view)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) { onFail() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { view.keepScreenOn = isPlaying } // 재생 중 화면 꺼짐 방지
             override fun onVideoSizeChanged(s: VideoSize) {
                 vw = (s.width * s.pixelWidthHeightRatio).toInt(); vh = s.height; layout()
             }
