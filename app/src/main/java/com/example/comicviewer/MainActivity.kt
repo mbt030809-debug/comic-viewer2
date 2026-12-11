@@ -320,6 +320,7 @@ class MainActivity : Activity() {
             override fun onPageCommitVisible(v: WebView, u: String) {
                 earlyAdInjected = true
                 v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
@@ -352,6 +353,7 @@ class MainActivity : Activity() {
                 syncUrl(u)
                 if (tabStore.updateActive(url = u, title = v.title)) renderTabs()
                 injectScript()
+                v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(WebScripts.VIDEO_PICK, null)
                 pageHandler.postDelayed({ checkTitle() }, 300)
                 if (resumeAuto) {

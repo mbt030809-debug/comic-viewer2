@@ -41,6 +41,37 @@ document.addEventListener('click',function(e){
 },false);
 })()"""
 
+    /**
+     * 첫 화면 이미지 먼저: 화면 안 이미지(최대 4장)를 높은 우선순위로 즉시 받고,
+     * 그게 다 뜨면(또는 2.5초 뒤) 아래 5화면 안의 지연 로딩 이미지를 순서대로 낮은 우선순위로 미리 받는다.
+     */
+    const val IMG_FAST = """(function(){
+if(window.__cvFast)return;window.__cvFast=1;
+var N=['data-src','data-original','data-lazy-src','data-lazy','data-url','data-origin','data-echo','lazy-src','data-actualsrc'];
+function lazySrc(i){for(var k=0;k<N.length;k++){var v=i.getAttribute(N[k]);if(v&&/^(https?:)?\/\/|^\/|\.(jpe?g|png|webp|gif)/i.test(v))return v}return null}
+function load(i,pri){if(i.__cvf)return;i.__cvf=1;
+ try{i.fetchPriority=pri}catch(e){}
+ if(i.loading=='lazy')i.loading='eager';
+ var d=lazySrc(i);
+ if(d&&(!i.getAttribute('src')||i.src.indexOf('data:')==0||i.naturalWidth<2))i.src=d;}
+function inRange(i,a,b){var r=i.getBoundingClientRect();return r.bottom>a&&r.top<b}
+var stage=0,first=[],pend=0;
+function tick(){if(document.fullscreenElement||document.webkitFullscreenElement)return;
+ var H=window.innerHeight,imgs=document.images;
+ if(stage==0){
+  for(var k=0;k<imgs.length&&first.length<4;k++)if(inRange(imgs[k],0,H*1.2))first.push(imgs[k]);
+  if(!first.length)return;
+  first.forEach(function(i){load(i,'high')});stage=1;var t1=Date.now();
+  var w=setInterval(function(){if(Date.now()-t1>2500||first.every(function(i){return i.complete})){clearInterval(w);stage=2;tick()}},150);
+  return}
+ if(stage<2)return;
+ for(var k=0,n=0;k<imgs.length&&n<12;k++){var i=imgs[k];if(!i.__cvf&&inRange(i,-H,H*5)){load(i,'low');n++}}}
+function soon(ms){if(pend)return;pend=1;setTimeout(function(){pend=0;tick()},ms)}
+window.addEventListener('scroll',function(){soon(200)},{passive:true});
+try{new MutationObserver(function(){soon(400)}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
+tick();
+})()"""
+
     /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
     const val VIDEO_PLAY = """(function(){
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;
