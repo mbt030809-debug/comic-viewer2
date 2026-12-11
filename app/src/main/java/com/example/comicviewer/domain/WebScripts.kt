@@ -244,4 +244,3 @@ try{
 window.__cvTimer=setInterval(tick,800);tick();
 })()"""
 }
-}
