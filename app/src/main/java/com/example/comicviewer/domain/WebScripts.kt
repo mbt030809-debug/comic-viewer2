@@ -202,7 +202,8 @@ function upd(full){if(!root)return;
 function rebuild(){strips.forEach(function(s){s.innerHTML=''});
  [].forEach.call(document.images,function(i){i.__cva=0});tick();}
 var lastScroll=0,lastTick=0,t0=Date.now();
-function tick(){var nw=Date.now();if(root&&nw-lastScroll<300&&nw-lastTick<1500)return;
+function fs(){return document.fullscreenElement||document.webkitFullscreenElement}
+function tick(){if(fs())return;var nw=Date.now();if(root&&nw-lastScroll<300&&nw-lastTick<1500)return;
  lastTick=nw;
  try{tick0()}catch(e){window.__cvErr=String(e&&e.message||e);if(!window.__cvErrShown){window.__cvErrShown=1;var d=box('cv-err','bottom:12px;border-color:#FF7A87');d.textContent='두쪽 보기 오류: '+window.__cvErr;setTimeout(function(){d.remove()},8000)}}}
 function tick0(){
@@ -307,7 +308,7 @@ try{
  new MutationObserver(function(){
   if(moPending)return;
   moPending=1;
-  (window.requestAnimationFrame||setTimeout)(function(){moPending=0;tick0()},0);
+  setTimeout(function(){moPending=0;if(!fs())tick0()},250);
  }).observe(document.documentElement,{childList:true,subtree:true});
 }catch(e){}
 window.__cvTimer=setInterval(tick,800);tick();
