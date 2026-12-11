@@ -45,6 +45,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.CookieManager
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import org.json.JSONTokener
 import android.webkit.JavascriptInterface
@@ -261,11 +263,21 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false   // 영상 play()가 탭 없이 바로 시작
         }
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            WebViewCompat.addDocumentStartJavaScript(web, WebScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
         web.addJavascriptInterface(object {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
                 adStore.syncHost(host, urlsJson)
             }
+            /** 영상 주소 수집기(MEDIA_HOOK) 알림: kind = hls / dash / file / drm */
+            @JavascriptInterface
+            fun mediaFound(url: String, kind: String, frame: String) {
+                if (kind == "drm") { drmSeen = true; return }
+                noteStream(url, kind, synchronized(reqHeaders) { reqHeaders[url] } ?: mapOf("Referer" to frame))
+            }
+            @JavascriptInterface
+            fun videoTime(t: Double) { lastVideoTime = t }
             @JavascriptInterface
             fun videoPicked(on: Boolean) { runOnUiThread { videoPicked = on; applyEditVisual() } }
             @JavascriptInterface
@@ -331,16 +343,12 @@ class MainActivity : Activity() {
                 if (!r.isForMainFrame && adStore.isBlocked(r.url?.toString())) {
                     return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
-                // 가장 최근 영상의 스트림 주소(HLS/DASH)를 기억해 전체화면 때 앱 플레이어로 재생.
-                // 같은 폴더(또는 하위 폴더)의 주소는 그 영상의 화질별 목록이라 처음(마스터) 주소를 유지한다.
+                // 요청 헤더(Referer·Origin·토큰 등)를 기억해 두고 앱 플레이어가 같은 헤더로 받게 한다
+                val u = r.url.toString()
+                r.requestHeaders?.let { h -> synchronized(reqHeaders) { reqHeaders[u] = h } }
                 r.url?.path?.lowercase()?.let {
-                    if (it.endsWith(".m3u8") || it.endsWith(".mpd")) {
-                        val u = r.url.toString()
-                        val cur = streamUrl
-                        if (cur == null || !u.startsWith(cur.substringBefore('?').substringBeforeLast('/') + "/")) {
-                            streamHeaders = r.requestHeaders ?: emptyMap(); streamUrl = u
-                        }
-                    }
+                    if (it.endsWith(".m3u8")) noteStream(u, "hls", r.requestHeaders ?: emptyMap())
+                    else if (it.endsWith(".mpd")) noteStream(u, "dash", r.requestHeaders ?: emptyMap())
                 }
                 return null
             }
@@ -354,7 +362,7 @@ class MainActivity : Activity() {
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
-                streamUrl = null
+                streamUrl = null; streamKind = ""; drmSeen = false; lastVideoTime = 0.0
                 adBlockMode = false
                 videoPicked = false; applyEditVisual()
                 pageHandler.removeCallbacksAndMessages(null)
@@ -584,7 +592,23 @@ class MainActivity : Activity() {
 
     private var videoView: View? = null
     @Volatile private var streamUrl: String? = null
+    @Volatile private var streamKind = ""
     @Volatile private var streamHeaders: Map<String, String> = emptyMap()
+    @Volatile private var drmSeen = false
+    @Volatile private var lastVideoTime = 0.0
+    private val reqHeaders = object : LinkedHashMap<String, Map<String, String>>(256, 0.75f, false) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Map<String, String>>?) = size > 400
+    }
+
+    /**
+     * 가장 최근 영상의 주소를 기억해 전체화면 때 앱 플레이어로 재생.
+     * 같은 폴더(또는 하위 폴더)의 목록은 그 영상의 화질별 목록이라 처음(마스터) 주소를 유지한다.
+     */
+    private fun noteStream(u: String, kind: String, headers: Map<String, String>) {
+        val cur = streamUrl
+        if (cur != null && kind != "file" && streamKind != "file" && u.startsWith(cur.substringBefore('?').substringBeforeLast('/') + "/")) return
+        streamHeaders = headers; streamKind = kind; streamUrl = u
+    }
     private var native: NativePlayer? = null
 
     /** 전체화면 영상을 앱 플레이어(ExoPlayer)로 이어 재생. 주소를 못 얻으면(blob 등) 웹 플레이어 그대로 */

@@ -85,6 +85,48 @@ document.addEventListener('play',function(e){chk(e.target)},true);
 [].forEach.call(document.querySelectorAll('video'),function(v){if(!v.paused)chk(v)});
 })()"""
 
+    /**
+     * 모든 프레임에 페이지 스크립트보다 먼저 넣는 영상 주소 수집기(앱 플레이어용).
+     * - XHR/fetch 응답 내용이 HLS(#EXTM3U)·DASH(<MPD)면 주소를 알림(확장자 없는·위장 주소, iframe 플레이어 포함)
+     * - 직접 주소(mp4 등)로 재생되는 영상, DRM 사용 여부, 재생 위치를 알림
+     * - 앱 플레이어로 넘길 때 모든 프레임의 영상 일시정지/이어 재생(postMessage로 하위 프레임에 전달)
+     */
+    const val MEDIA_HOOK = """(function(){
+if(window.__cvHook)return;window.__cvHook=1;
+var seen={};
+function B(){return window.__cvBridge}
+function rep(u,k){try{if(k!='drm'){if(!u||!/^https?:/i.test(u))return;u=new URL(u,location.href).href}
+ if(seen[k+u])return;seen[k+u]=1;var b=B();if(b&&b.mediaFound)b.mediaFound(u,k,location.href)}catch(e){}}
+function sniff(t){if(typeof t!='string')return '';var s=t.slice(0,1024).replace(/^\uFEFF/,'').replace(/^\s+/,'');
+ if(s.indexOf('#EXTM3U')==0)return 'hls';if(/<MPD[\s>]/.test(t.slice(0,4096)))return 'dash';return ''}
+try{var XO=XMLHttpRequest.prototype.open,XS=XMLHttpRequest.prototype.send;
+ XMLHttpRequest.prototype.open=function(m,u){this.__cvu=u;return XO.apply(this,arguments)};
+ XMLHttpRequest.prototype.send=function(){var x=this;x.addEventListener('load',function(){try{
+  if(x.responseType===''||x.responseType==='text'){var k=sniff(x.responseText);if(k)rep(x.responseURL||String(x.__cvu),k)}}catch(e){}});
+  return XS.apply(this,arguments)}}catch(e){}
+try{var F=window.fetch;if(F)window.fetch=function(){var p=F.apply(this,arguments);
+ p.then(function(r){try{var ct=(r.headers.get('content-type')||'').toLowerCase(),cl=+(r.headers.get('content-length')||0);
+  if(/mpegurl|dash|text|json|xml/.test(ct)||((!ct||/octet/.test(ct))&&cl>0&&cl<1048576))
+   r.clone().text().then(function(t){var k=sniff(t);if(k)rep(r.url,k)}).catch(function(){})}catch(e){}}).catch(function(){});
+ return p}}catch(e){}
+try{var M=navigator.requestMediaKeySystemAccess;if(M)navigator.requestMediaKeySystemAccess=function(){rep('','drm');return M.apply(this,arguments)}}catch(e){}
+document.addEventListener('loadedmetadata',function(e){var v=e.target;if(v&&v.tagName=='VIDEO'&&/^https?:/i.test(v.currentSrc||''))rep(v.currentSrc,'file')},true);
+var lt=0;document.addEventListener('timeupdate',function(e){var v=e.target,n=Date.now();
+ if(v&&v.tagName=='VIDEO'&&!v.paused&&n-lt>1000){lt=n;var b=B();if(b&&b.videoTime)b.videoTime(v.currentTime)}},true);
+window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return;
+ [].forEach.call(document.querySelectorAll('video'),function(v){
+  if(d.__cv=='pause'){if(!v.paused){v.__cvPaused=1;v.pause()}}
+  else if(d.__cv=='resume'&&v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();try{v.currentTime=d.t}catch(x){}
+   if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}});
+ for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage(d,'*')}catch(x){}});
+})()"""
+
+    /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
+    const val FRAMES_PAUSE = "window.postMessage({__cv:'pause'},'*')"
+
+    /** [FRAMES_PAUSE]로 멈춘 영상만 위치 맞춰 이어 재생 */
+    fun framesResume(t: Double, play: Boolean) = "window.postMessage({__cv:'resume',t:$t,play:$play},'*')"
+
     /** 본문 영상(화면 너비 절반 이상)을 탭 전에 미리 버퍼링. 페이지 로드가 끝난 뒤 실행해 첫 화면 이미지와 다투지 않게 한다 */
     const val VIDEO_PRELOAD = """(function(){
 if(window.__cvPre)return;window.__cvPre=1;
