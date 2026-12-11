@@ -42,6 +42,8 @@ import android.view.inputmethod.InputMethodManager
 import android.net.Uri
 import android.net.http.SslError
 import android.webkit.CookieManager
+import org.json.JSONObject
+import org.json.JSONTokener
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -71,6 +73,7 @@ import com.example.comicviewer.domain.BypassProxy
 import com.example.comicviewer.domain.SnapEngine
 import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
+import com.example.comicviewer.ui.NativePlayer
 import com.example.comicviewer.ui.RegionEditor
 import com.example.comicviewer.ui.Sheets
 import com.example.comicviewer.ui.VideoLayer
@@ -295,14 +298,15 @@ class MainActivity : Activity() {
                 (view.parent as? ViewGroup)?.removeView(view)
                 val layer = VideoLayer(this@MainActivity, prefs.videoSeekSec, prefs.videoFit,
                     { sec -> seekVideo(sec) },
-                    { m -> prefs.videoFit = m; web.evaluateJavascript(WebScripts.videoFit(m), null) },
+                    { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(WebScripts.videoFit(m), null) },
                     { sp -> prefs.videoSeekSec = sp })
                 for (t in longArrayOf(400, 1200, 2500)) pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.videoFit(prefs.videoFit), null) }, t)
-                pageHandler.postDelayed({ if (videoLayer === layer) web.evaluateJavascript(WebScripts.VIDEO_PLAY, null) }, 250)
+                pageHandler.postDelayed({ if (videoLayer === layer && native == null) web.evaluateJavascript(WebScripts.VIDEO_PLAY, null) }, 250)
                 layer.addView(view, 0, ViewGroup.LayoutParams(-1, -1))
                 videoLayer = layer
                 (window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
                 applySystemBars(true)
+                startNative(layer)
             }
             override fun onHideCustomView() { exitVideo(fromWeb = true) }
             override fun onReceivedTitle(v: WebView, t: String?) {
@@ -315,6 +319,10 @@ class MainActivity : Activity() {
                 if (!r.isForMainFrame && adStore.isBlocked(r.url?.toString())) {
                     return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
+                // 이 페이지 첫 스트림 주소(HLS/DASH)를 기억해 전체화면 때 앱 플레이어로 재생
+                if (streamUrl == null) r.url?.path?.lowercase()?.let {
+                    if (it.endsWith(".m3u8") || it.endsWith(".mpd")) { streamHeaders = r.requestHeaders ?: emptyMap(); streamUrl = r.url.toString() }
+                }
                 return null
             }
             override fun onPageCommitVisible(v: WebView, u: String) {
@@ -325,6 +333,7 @@ class MainActivity : Activity() {
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
+                streamUrl = null
                 adBlockMode = false
                 videoPicked = false; applyEditVisual()
                 pageHandler.removeCallbacksAndMessages(null)
@@ -551,6 +560,39 @@ class MainActivity : Activity() {
     }
 
     private var videoView: View? = null
+    @Volatile private var streamUrl: String? = null
+    @Volatile private var streamHeaders: Map<String, String> = emptyMap()
+    private var native: NativePlayer? = null
+
+    /** 전체화면 영상을 앱 플레이어(ExoPlayer)로 이어 재생. 주소를 못 얻으면(blob 등) 웹 플레이어 그대로 */
+    private fun startNative(layer: VideoLayer) {
+        web.evaluateJavascript(WebScripts.VIDEO_INFO) { r ->
+            if (videoLayer !== layer || native != null) return@evaluateJavascript
+            val o = runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull() ?: return@evaluateJavascript
+            val src = o.optString("s")
+            val url = if (src.startsWith("http")) src else streamUrl ?: return@evaluateJavascript
+            val headers = if (url == streamUrl) streamHeaders else mapOf("Referer" to (web.url ?: ""))
+            val p = NativePlayer(this, url, headers, web.settings.userAgentString, (o.optDouble("t", 0.0) * 1000).toLong(),
+                prefs.videoMaxH, prefs.videoFit) {
+                appHandler.post { stopNative(resumeWeb = true) }
+                Toast.makeText(this, "앱 플레이어로 재생할 수 없어 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
+            }
+            native = p
+            layer.addView(p.view, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            layer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layer.post { native?.layout() } }
+            layer.onTap = { native?.toggle() }
+            layer.addQuality(prefs.videoMaxH) { h -> prefs.videoMaxH = h; native?.setMaxHeight(h) }
+            web.evaluateJavascript(WebScripts.VIDEO_PAUSE, null)
+        }
+    }
+
+    private fun stopNative(resumeWeb: Boolean) {
+        val p = native ?: return
+        native = null
+        if (resumeWeb) web.evaluateJavascript(WebScripts.videoResume(p.positionSec, p.playing), null)
+        videoLayer?.let { it.removeView(p.view); it.onTap = null }
+        p.release()
+    }
     private var videoLayer: VideoLayer? = null
 
     private fun videoOrientation() = when (prefs.videoOrient) {
@@ -572,6 +614,7 @@ class MainActivity : Activity() {
     }
 
     private fun seekVideo(sec: Int) {
+        native?.let { it.seekBy(sec); return }
         web.evaluateJavascript(WebScripts.videoSeek(sec), null)
     }
     private var videoCb: WebChromeClient.CustomViewCallback? = null
@@ -590,6 +633,7 @@ class MainActivity : Activity() {
     /** 웹 영상 전체화면 종료: 회전 직후 반응형 사이트가 <video>를 갈아끼워 닫힌 경우 가로 유지 후 1회 재진입 */
     private fun exitVideo(fromWeb: Boolean = false): Boolean {
         if (videoView == null && !videoReentering) return false
+        stopNative(resumeWeb = true)
         appHandler.removeCallbacks(videoRestoreRun)
         videoLayer?.removeAllViews()
         videoLayer?.let { (window.decorView as ViewGroup).removeView(it) }
@@ -637,6 +681,7 @@ class MainActivity : Activity() {
         touching = false
         applyAuto(false)
         stopHold()
+        native?.player?.pause()
         savePosNow(sync = true)
         web.onPause()
         CookieManager.getInstance().flush()

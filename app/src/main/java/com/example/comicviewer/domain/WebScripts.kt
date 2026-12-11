@@ -98,6 +98,27 @@ v.style.objectFit='contain';v.style.transformOrigin='center center';
 v.style.transform=t==c?'':'scale('+(t/c)+')';
 })()"""
 
+    /** 전체화면 영상의 주소·재생 위치(앱 플레이어로 넘길 때) */
+    const val VIDEO_INFO = """(function(){
+var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+return v?JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0}):'';
+})()"""
+
+    const val VIDEO_PAUSE = """(function(){
+var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+if(v)v.pause();
+})()"""
+
+    /** 앱 플레이어에서 돌아올 때 웹 영상 위치 맞추고 필요하면 이어서 재생 */
+    fun videoResume(t: Double, play: Boolean) = """(function(){
+var r=document.fullscreenElement||document.webkitFullscreenElement||document;
+var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));
+if(!v)return;v.currentTime=$t;
+if($play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
+})()"""
+
     fun videoSeek(sec: Int) = """(function(){
 var r=document.fullscreenElement||document.webkitFullscreenElement||document;
 var v=r.tagName=='VIDEO'?r:(r.querySelector('video')||document.querySelector('video'));

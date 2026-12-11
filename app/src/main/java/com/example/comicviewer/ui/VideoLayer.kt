@@ -16,7 +16,7 @@ import kotlin.math.abs
  * - 가로 스와이프: 탐색(±초, 속도는 [seekSec]로 조절)
  * - 세로 스와이프: 왼쪽 절반 = 화면 밝기, 오른쪽 절반 = 음량
  * - 상단 칩: 화면 맞춤(가로/세로/전체) · 탐색 속도 순환
- * 탭 등 나머지 터치는 영상 페이지의 자체 컨트롤로 그대로 전달한다.
+ * 탭 등 나머지 터치는 영상 페이지의 자체 컨트롤로 그대로 전달한다(앱 플레이어로 재생 중이면 탭 = 재생/일시정지).
  */
 class VideoLayer(
     context: Context,
@@ -44,11 +44,12 @@ class VideoLayer(
     private var fit = fit.coerceIn(0, 2)
     private var tapX = 0f; private var tapY = 0f
     private var tapMoved = false; private var tapOnUi = false
+    var onTap: (() -> Unit)? = null
 
-    private fun chip(onClick: () -> Unit) = TextView(context).apply {
+    private fun chip(onClick: (android.view.View) -> Unit) = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 12f; setBackgroundColor(0x88000000.toInt())
         setPadding((10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt())
-        setOnClickListener { onClick() }
+        setOnClickListener { onClick(it) }
     }
     private val fitChip = chip {
         this.fit = (this.fit + 1) % 3; refreshChips(); onFit(this.fit)
@@ -66,6 +67,16 @@ class VideoLayer(
         addView(label, LayoutParams(-2, -2, Gravity.CENTER))
         addView(row, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (12 * d).toInt(); rightMargin = (12 * d).toInt() })
         refreshChips()
+    }
+
+    /** 앱 플레이어 재생 시 화질 상한 칩(자동/720p/480p/360p) */
+    fun addQuality(cur: Int, onChange: (Int) -> Unit) {
+        val hs = intArrayOf(0, 720, 480, 360)
+        var i = hs.indexOf(cur).coerceAtLeast(0)
+        fun name() = if (hs[i] == 0) "화질 자동" else "${hs[i]}p"
+        val c = chip { i = (i + 1) % hs.size; (it as TextView).text = name(); onChange(hs[i]) }
+        c.text = name()
+        row.addView(c, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
     }
 
     private fun refreshChips() {
@@ -88,6 +99,7 @@ class VideoLayer(
             MotionEvent.ACTION_UP -> {
                 if (!tapMoved && mode == 0 && !tapOnUi) {
                     row.visibility = if (row.visibility == VISIBLE) GONE else VISIBLE
+                    onTap?.invoke()
                 }
             }
         }

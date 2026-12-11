@@ -121,6 +121,11 @@ class AppPrefs(context: Context) {
         get() = raw.getInt("videoSeekSec", 120)
         set(v) = raw.edit().putInt("videoSeekSec", v).apply()
 
+    /** 앱 플레이어 화질 상한(세로 픽셀, 0=자동) */
+    var videoMaxH: Int
+        get() = raw.getInt("videoMaxH", 0)
+        set(v) = raw.edit().putInt("videoMaxH", v).apply()
+
     var btnSize: Int
         get() = raw.getInt("btnSize", 52)
         set(v) = raw.edit().putInt("btnSize", v).apply()

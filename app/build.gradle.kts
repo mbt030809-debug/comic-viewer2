@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.comicviewer"
         minSdk = 24
         targetSdk = 34
-        versionCode = 147
-        versionName = "2.22"
+        versionCode = 148
+        versionName = "2.23"
     }
     signingConfigs {
         getByName("debug") {
@@ -26,4 +26,7 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.8.0")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
 }
