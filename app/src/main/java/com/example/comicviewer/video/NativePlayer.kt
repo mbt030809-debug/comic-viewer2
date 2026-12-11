@@ -36,7 +36,7 @@ class NativePlayer(
     userAgent: String,
     startMs: Long,
     maxH: Int,
-    private var fit: Int,
+    private val fit: Int,
     private val onFail: () -> Unit
 ) {
     /** 검은 바탕 전체 크기 화면(영상은 가운데). 아래 웹 화면을 완전히 덮고 탭이 웹으로 새지 않게 한다 */
@@ -93,8 +93,6 @@ class NativePlayer(
 
     fun toggle() { player.playWhenReady = !player.playWhenReady }
     fun seekBy(sec: Int) { player.seekTo((player.currentPosition + sec * 1000L).coerceAtLeast(0)) }
-    fun setFit(m: Int) { fit = m; layout() }
-
     fun setMaxHeight(h: Int) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, if (h > 0) h else Int.MAX_VALUE).build()

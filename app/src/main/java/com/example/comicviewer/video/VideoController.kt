@@ -66,9 +66,8 @@ class VideoController(
         act.requestedOrientation = orientation()
         view.setBackgroundColor(android.graphics.Color.BLACK)
         (view.parent as? ViewGroup)?.removeView(view)
-        val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
+        val l = VideoLayer(act, prefs.videoSeekSec,
             { sec -> seek(sec) },
-            { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
         layer = l
