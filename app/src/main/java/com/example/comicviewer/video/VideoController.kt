@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.webkit.WebViewFeature
 import com.example.comicviewer.data.AppPrefs
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -77,24 +78,44 @@ class VideoController(
         onBars(true)
         for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
         h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.VIDEO_PLAY, null) }, 250)
-        startNative(l)
+        // 전체화면이 된 프레임의 세션 알림을 기다렸다가 시작(이미 왔으면 바로). 알림이 없으면 메인 프레임에서 직접 읽음
+        if (freshInfo() != null) startNative(l)
+        else h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, 800)
+    }
+
+    // 이번 전체화면 세션 정보: 전체화면이 된 프레임(iframe 포함)이 알림. 닫을 때 버림
+    private var info: JSONObject? = null
+    private var infoAt = 0L
+    private var startedFor: VideoLayer? = null
+    private fun freshInfo() = info?.takeIf { SystemClock.uptimeMillis() - infoAt < 3000 }
+
+    /** 전체화면이 된 프레임이 알린 세션(대상 영상의 주소·위치·목록·길이) */
+    fun onSession(json: String) {
+        info = runCatching { JSONObject(json) }.getOrNull(); infoAt = SystemClock.uptimeMillis()
+        layer?.let { if (startedFor !== it) startNative(it) }
     }
 
     /** 웹 화면에 두 손가락 동시 톡 → 그 자리 영상을 전체화면(앱 플레이어)으로 */
-    val twoTap by lazy { TwoFingerTap(act) { _, _ -> if (!isShowing) requestFullscreen(touched = true) } }
-
     /**
-     * 영상을 전체화면으로 (사용자 탭으로 인정받도록 합성 탭 전달).
-     * touched = 두 손가락이 닿은 그 영상만(없으면 열지 않음), 아니면(회전 직후 다시 열기) 가장 잘 보이는 영상
+     * 웹 화면에 두 손가락 동시 톡 → 그 자리에 합성 탭. 그 자리 프레임(iframe 포함)의 수집기가 닿았던 영상을
+     * 사용자 탭 안에서 전체화면으로 연다(영상이 없으면 조용히 무시)
      */
-    private fun requestFullscreen(touched: Boolean) {
-        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";window.__cvWantFs=" + (if (touched) 1 else 2) + ";") {
-            val now = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
-            val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, 1f, 1f, 0)
-            web.dispatchTouchEvent(down); web.dispatchTouchEvent(up)
-            down.recycle(); up.recycle()
-        }
+    val twoTap by lazy {
+        val hooked = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) // 수집기 없으면 합성 탭이 페이지를 눌러 버림
+        TwoFingerTap(act) { x, y -> if (!isShowing && hooked) tapAt(x, y) }
+    }
+
+    private fun tapAt(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, x, y, 0)
+        web.dispatchTouchEvent(down); web.dispatchTouchEvent(up)
+        down.recycle(); up.recycle()
+    }
+
+    /** 회전 직후 사이트가 영상을 갈아끼워 전체화면이 닫혔을 때 다시 열기: 가장 잘 보이는 영상 */
+    private fun reopen() {
+        web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";window.__cvWantFs=2;") { tapAt(1f, 1f) }
     }
 
     fun seek(sec: Int) {
@@ -109,6 +130,7 @@ class VideoController(
         if (!isShowing && !reentering) return false
         stopNative(resumeWeb = true)
         web.evaluateJavascript(VideoScripts.SESSION_END, null)
+        info = null; startedFor = null
         h.removeCallbacksAndMessages(null)
         layer?.let { it.removeAllViews(); (act.window.decorView as ViewGroup).removeView(it) }
         layer = null
@@ -117,7 +139,7 @@ class VideoController(
         val quickDrop = fromWeb && !retried && SystemClock.uptimeMillis() - shownAt < 1500 && act.requestedOrientation != prevOrientation
         if (quickDrop) {
             retried = true; reentering = true
-            h.postDelayed({ if (reentering && !isShowing) requestFullscreen(touched = false) }, 180)
+            h.postDelayed({ if (reentering && !isShowing) reopen() }, 180)
             h.postDelayed(restoreRun, 1000)
             return true
         }
@@ -134,30 +156,41 @@ class VideoController(
 
     /**
      * 앱 플레이어로 이어 재생. 주소는 세션 영상의 것만 쓴다(다른 영상 주소로 넘어가지 않음):
-     * 영상 자체 주소(mp4 등) → 그 영상이 불러온 목록(HLS/DASH) → 영상이 iframe 안이거나 페이지에 하나뿐이면 페이지에서 잡은 목록
+     * 영상 자체 주소(mp4 등) → 영상이 하나뿐이면 그 영상이 불러온 목록(없으면 페이지에서 잡은 목록)
+     * → 여러 영상이면 그 영상이 불러온 목록과 최근 목록 중 길이가 같은 것
      */
     private fun startNative(l: VideoLayer) {
+        startedFor = l
+        val fresh = freshInfo()
+        if (fresh != null) { info = null; pick(l, fresh); return }
         web.evaluateJavascript(VideoScripts.VIDEO_INFO) { r ->
             if (layer !== l || native != null) return@evaluateJavascript
-            val o = runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull()
-            val src = o?.optString("s").orEmpty()
-            val man = o?.optString("m").orEmpty()
-            val t = o?.optDouble("t", 0.0) ?: catcher.lastTime // 영상이 iframe 안이면 수집기가 알려 준 위치
-            fun hdr(u: String) = catcher.headersFor(u) ?: mapOf("Referer" to (web.url ?: ""))
-            val s = when {
-                o == null -> catcher.stream                                   // iframe 안 플레이어(그 페이지의 영상)
-                src.startsWith("http") -> StreamCatcher.Stream(src, "file", hdr(src))
-                man.startsWith("http") -> StreamCatcher.Stream(man, o.optString("k"), hdr(man))
-                o.optInt("n") <= 1 -> catcher.stream?.takeIf { it.kind != "file" }
-                else -> null
+            pick(l, runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull())
+        }
+    }
+
+    private fun pick(l: VideoLayer, o: JSONObject?) {
+        val src = o?.optString("s").orEmpty()
+        val man = o?.optString("m").orEmpty()
+        val t = o?.optDouble("t", 0.0) ?: catcher.lastTime // 영상 정보가 없으면(iframe) 수집기가 알려 준 위치
+        val dur = o?.optDouble("d", 0.0) ?: 0.0
+        fun hdr(u: String) = catcher.headersFor(u) ?: mapOf("Referer" to (web.url ?: ""))
+        val own = if (man.startsWith("http")) StreamCatcher.Stream(man, o?.optString("k").orEmpty(), hdr(man)) else null
+        fun go(s: StreamCatcher.Stream?) {
+            if (layer !== l || native != null) return
+            if (s != null) { play(l, listOf(s), 0, (t * 1000).toLong()); return }
+            if (catcher.drm || src.startsWith("blob:"))
+                Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "이 사이트는 영상 주소를 숨겨서 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
+        }
+        when {
+            o == null -> go(catcher.stream)
+            src.startsWith("http") -> go(StreamCatcher.Stream(src, "file", hdr(src)))
+            o.optInt("n") <= 1 -> go(own ?: catcher.stream?.takeIf { it.kind != "file" })
+            dur <= 0.0 -> go(own)
+            else -> { // 여러 영상: 길이로 그 영상의 목록 확인(네트워크라 백그라운드)
+                val ua = web.settings.userAgentString
+                Thread { val m = catcher.matchDuration(own, dur, ua); h.post { go(m ?: own) } }.start()
             }
-            val cands = listOfNotNull(s)
-            if (cands.isEmpty()) {
-                if (catcher.drm || src.startsWith("blob:"))
-                    Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "이 사이트는 영상 주소를 숨겨서 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
-                return@evaluateJavascript
-            }
-            play(l, cands, 0, (t * 1000).toLong())
         }
     }
 

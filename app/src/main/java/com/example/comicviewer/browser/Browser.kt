@@ -99,10 +99,9 @@ class Browser(private val a: MainActivity) {
             fun toggleMenu() {
                 if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
             }
+            /** 전체화면이 된 프레임이 알린 영상 세션(대상 영상의 주소·위치·목록·길이) */
             @JavascriptInterface
-            fun videoResult(ok: Boolean) {
-                if (!ok && shown()) a.runOnUiThread { Toast.makeText(a, "전체화면으로 열 영상이 없어요", Toast.LENGTH_SHORT).show() }
-            }
+            fun videoSession(json: String) { if (shown()) a.runOnUiThread { a.video.onSession(json) } }
             @JavascriptInterface
             fun setAdMode(on: Boolean) {
                 if (shown()) a.runOnUiThread {

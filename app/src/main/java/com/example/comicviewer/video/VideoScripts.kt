@@ -5,43 +5,25 @@ package com.example.comicviewer.video
  * 대상 영상 고르기(FS_V), 한 번에 하나만 재생, 앱 플레이어로 넘길 때 멈춤·잡아 두기·이어 재생, 주소 수집기(MEDIA_HOOK).
  *
  * 전체화면 한 번 = 영상 세션 하나(window.__cvS = {v: 대상 영상}).
- * - 만들기: 두 손가락 톡(openFs) 또는 사이트 자체 전체화면 직후 [VIDEO_INFO]가 한 번 정함
+ * - 만들기: 두 손가락 톡(__cvOpen) 또는 사이트 자체 전체화면 직후, 전체화면이 된 프레임(iframe 포함)이 한 번 정하고
+ *   그 영상의 주소·위치·목록·길이를 앱에 직접 알린다(videoSession). 메인 프레임의 [VIDEO_INFO]는 알림이 없을 때만
  * - 쓰기: 이후 모든 스크립트(FS_V)는 세션 영상만 대상으로 함
  * - 버리기: 전체화면을 닫을 때 [SESSION_END]. 페이지 전체에 남는 '마지막으로 누른 영상' 같은 값은 두지 않는다
  * 영상 주소도 영상마다 붙인다(video.__cvMan: 그 영상이 불러온 HLS/DASH 목록, 영상을 다시 쓰면 지움).
  */
 object VideoScripts {
     /**
-     * 두 손가락이 닿은 자리의 영상을 실제 터치로 정해 둔다(그림자 DOM 포함). 앱이 두 손가락 톡을 알아채면
-     * __cvWantFs(1=그 영상, 2=회전 직후 다시 열기: 가장 잘 보이는 영상)를 켜고 합성 클릭을 보내 제스처 안에서 전체화면 요청
+     * (메인 프레임) 회전 직후 다시 열기: __cvWantFs=2면 합성 클릭 안에서 가장 잘 보이는 영상을 연다.
+     * 두 손가락 톡으로 여는 것은 모든 프레임의 [MEDIA_HOOK]이 한다. 화면 빈 곳 탭 = 메뉴 접기/펼치기.
      */
     const val VIDEO_PICK = """(function(){
 if(window.__cvPick)return;window.__cvPick=1;
-document.addEventListener('touchstart',function(e){if(e.touches.length!=2)return;var v=null;
- try{var p=e.composedPath();for(var i=0;i<p.length;i++)if(p[i].tagName=='VIDEO'){v=p[i];break}}catch(x){}
- if(!v)try{var a=e.touches[0],b=e.touches[1],els=document.elementsFromPoint((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2);
-  for(var j=0;j<els.length;j++)if(els[j].tagName=='VIDEO'){v=els[j];break}}catch(x){}
- window.__cvTwo={v:v,t:Date.now()}},{capture:true,passive:true});
-function fail(){window.__cvS=null;__cvBridge.videoResult(false)}
-function openFs(m){
- var T=window.__cvTwo,v=null;window.__cvTwo=null;
- if(m==1)v=(T&&Date.now()-T.t<2000&&T.v&&document.contains(T.v))?T.v:null;
- else{var bs=0;[].forEach.call(document.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
-  var s=Math.max(0,Math.min(b.right,innerWidth)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,innerHeight)-Math.max(b.top,0));
-  if(s>bs){bs=s;v=x}})}
- if(!v){fail();return}
- window.__cvS={v:v};
- try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(x){}
- try{
-  var f=v.requestFullscreen||v.webkitRequestFullscreen;
-  if(f){var p=f.call(v);if(p&&p.catch)p.catch(fail);}
-  else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}
-  else fail();
- }catch(x){fail()}
-}
 document.addEventListener('click',function(e){
- var m=window.__cvWantFs;if(!m)return;
- window.__cvWantFs=0;e.stopImmediatePropagation();e.preventDefault();openFs(m);
+ if(window.__cvWantFs!=2)return;window.__cvWantFs=0;e.stopImmediatePropagation();e.preventDefault();
+ var v=null,bs=0;[].forEach.call(document.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
+  var s=Math.max(0,Math.min(b.right,innerWidth)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,innerHeight)-Math.max(b.top,0));
+  if(s>bs){bs=s;v=x}});
+ if(v&&window.__cvOpen)window.__cvOpen(v);
 },true);
 var IS_INT='a,button,input,textarea,select,label,summary,video,audio,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[onclick],[contenteditable],.cv-keep';
 document.addEventListener('click',function(e){
@@ -116,6 +98,35 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
  else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
   if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
  bc(d)});
+// 두 손가락 동시 톡: 이 프레임에서 닿은 영상을 기억했다가, 앱이 그 자리에 보내는 합성 클릭 안에서 전체화면(영상 없으면 조용히 무시)
+var two=null,t1=0;
+function vAt(e,x,y){try{var p=e.composedPath();for(var i=0;i<p.length;i++)if(p[i].tagName=='VIDEO')return p[i]}catch(z){}
+ try{var els=document.elementsFromPoint(x,y);for(var j=0;j<els.length;j++)if(els[j].tagName=='VIDEO')return els[j]}catch(z){}return null}
+// 앱(TwoFingerTap)과 같은 기준: 둘째 손가락 200ms 안, 손가락마다 16px 넘게 안 움직임, 400ms 안에 뗌
+window.addEventListener('touchstart',function(e){var n=e.touches.length;if(n==1)t1=Date.now();
+ else if(n==2&&Date.now()-t1<200){var a=e.touches[0],b=e.touches[1],x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2;
+  two={v:vAt(e,x,y),t:t1,x:x,y:y,p:[a.clientX,a.clientY,b.clientX,b.clientY],ok:1}}else two=null},{capture:true,passive:true});
+window.addEventListener('touchmove',function(e){if(two&&e.touches.length==2){var a=e.touches[0],b=e.touches[1],p=two.p;
+ if(Math.abs(a.clientX-p[0])>16||Math.abs(a.clientY-p[1])>16||Math.abs(b.clientX-p[2])>16||Math.abs(b.clientY-p[3])>16)two.ok=0}},{capture:true,passive:true});
+window.addEventListener('touchend',function(e){if(two&&e.touches.length==0&&Date.now()-two.t>400)two=null},{capture:true,passive:true});
+window.__cvOpen=function(v){window.__cvS={v:v};function f(){window.__cvS=null}
+ try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(z){}
+ try{var q=v.requestFullscreen||v.webkitRequestFullscreen;if(q){var p=q.call(v);if(p&&p.catch)p.catch(f)}
+  else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else f()}catch(z){f()}};
+// 두 손가락 직후(600ms) 클릭은 앱의 합성 탭: 페이지로 보내지 않고, 영상 위였으면 연다
+window.addEventListener('click',function(e){var T=two;if(!T)return;two=null;
+ if(Date.now()-T.t>600)return;
+ e.stopImmediatePropagation();e.preventDefault();
+ if(T.ok&&T.v&&document.contains(T.v))window.__cvOpen(T.v)},true);
+function most(r){var v=null,bs=0;[].forEach.call(r.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
+ var s=Math.max(0,Math.min(b.right,innerWidth)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,innerHeight)-Math.max(b.top,0))*(x.paused?1:2);
+ if(s>bs){bs=s;v=x}});return v}
+function fsc(){var r=document.fullscreenElement||document.webkitFullscreenElement;if(!r){window.__cvS=null;return}
+ var S=window.__cvS,v=(S&&S.v&&(r===S.v||r.contains(S.v)))?S.v:r.tagName=='VIDEO'?r:most(r);if(!v)return;
+ window.__cvS={v:v};var M=v.__cvMan,b=B();
+ if(b&&b.videoSession)b.videoSession(JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0,m:M?M.u:'',k:M?M.k:'',
+  n:document.querySelectorAll('video').length,d:isFinite(v.duration)?v.duration:0}))}
+document.addEventListener('fullscreenchange',fsc);document.addEventListener('webkitfullscreenchange',fsc);
 })()"""
 
     /** 모든 프레임의 재생 중 영상 일시정지(앱 플레이어로 넘길 때) */
@@ -183,11 +194,11 @@ v.style.transform=t==c?'':'scale('+(t/c)+')';
 })()"""
 
     /** 전체화면 영상의 주소·재생 위치(앱 플레이어로 넘길 때) */
-    /** 세션 시작: 대상 영상을 세션으로 정하고 그 영상의 주소(s)·위치(t)·목록 주소(m, 종류 k)·페이지 영상 수(n)를 돌려줌 */
+    /** (프레임 알림이 없을 때) 세션 시작: 대상 영상을 세션으로 정하고 주소(s)·위치(t)·목록(m, 종류 k)·영상 수(n)·길이(d) */
     const val VIDEO_INFO = """(function(){
 $FS_V
 if(!v)return '';window.__cvS={v:v};var M=v.__cvMan;
-return JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0,m:M?M.u:'',k:M?M.k:'',n:document.querySelectorAll('video').length});
+return JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0,m:M?M.u:'',k:M?M.k:'',n:document.querySelectorAll('video').length,d:isFinite(v.duration)?v.duration:0});
 })()"""
 
     /** 세션 끝: 대상 영상을 잊는다(전체화면을 닫을 때) */
