@@ -36,6 +36,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -82,6 +83,7 @@ import com.example.comicviewer.ui.dp
 import java.io.ByteArrayInputStream
 import java.net.URLEncoder
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** 웹툰 전용 브라우저 메인 액티비티 (뷰어 코디네이터) */
 class MainActivity : Activity() {
@@ -447,7 +449,8 @@ class MainActivity : Activity() {
                             lastDy < -2f && barOffset < barH * 0.8f -> false
                             else -> barOffset >= barH * 0.5f
                         }
-                        snapBar(hide = !open, h = barH)
+                        val flingV = if (barMoved && e.actionMasked == MotionEvent.ACTION_UP && abs(vy) > minFling) abs(vy) else 0f
+                        snapBar(hide = !open, h = barH, v = flingV)
                         // 툴바 이동으로 WebView 로컬 속도가 줄어든 경우 원래 손가락 플링 속도를 이어줌
                         if (barMoved && e.actionMasked == MotionEvent.ACTION_UP && abs(vy) > minFling) {
                             web.post { web.flingScroll(0, (-vy).toInt()) }
@@ -1039,15 +1042,16 @@ class MainActivity : Activity() {
 
     private var barOffset = 0f // 0f = 완전 숨김, h = 완전 열림
 
-    private fun applyBarOffset(offset: Float, h: Float) {
+    private fun applyBarOffset(offset: Float, h: Float, moveWeb: Boolean = true) {
         barOffset = offset.coerceIn(0f, h)
         topBar.translationY = barOffset - h
         topBar.alpha = (barOffset / h.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        web.translationY = barOffset
+        if (moveWeb) web.translationY = barOffset
         topBar.visibility = if (barOffset <= 0.5f) View.INVISIBLE else View.VISIBLE
     }
 
-    private fun snapBar(hide: Boolean, h: Float) {
+    /** [v]: 손을 뗄 때 플링 속도(px/s). 주면 그 속도로 접고, 접힐 때 내용은 제자리(스크롤로 보정)라 튕기지 않는다 */
+    private fun snapBar(hide: Boolean, h: Float, v: Float = 0f) {
         if (hide && editMode) return
         if (!hide && adBlockMode) return
         full = hide
@@ -1060,13 +1064,25 @@ class MainActivity : Activity() {
             return
         }
         topBar.visibility = View.VISIBLE
+        var moveWeb = true
+        if (hide && v > 0f && web.scrollY >= barOffset) {
+            web.translationY = 0f
+            web.scrollBy(0, -barOffset.roundToInt())
+            moveWeb = false
+        }
         menuAnim = ValueAnimator.ofFloat(barOffset, target).apply {
-            duration = (360L * abs(target - barOffset) / h.coerceAtLeast(1f)).toLong().coerceIn(160L, 440L)
-            interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-            addUpdateListener { applyBarOffset(it.animatedValue as Float, h) }
+            val dist = abs(target - barOffset)
+            if (v > 0f) {
+                duration = (2000f * dist / v).toLong().coerceIn(100L, 300L) // 시작 속도 = 손가락 속도
+                interpolator = DecelerateInterpolator()
+            } else {
+                duration = (360L * dist / h.coerceAtLeast(1f)).toLong().coerceIn(160L, 440L)
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+            }
+            addUpdateListener { applyBarOffset(it.animatedValue as Float, h, moveWeb) }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
-                override fun onAnimationCancel(a: Animator) { cancelled = true }
+                override fun onAnimationCancel(a: Animator) { cancelled = true; if (!moveWeb) applyBarOffset(0f, h) }
                 override fun onAnimationEnd(a: Animator) {
                     if (!cancelled) {
                         applyBarOffset(if (full) 0f else h, h)
