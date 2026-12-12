@@ -135,14 +135,12 @@ class VideoController(
     /** 전체화면이 꾹 누른 자리(없으면 가운데)에서 커지는 애니메이션 */
     private fun grow(l: VideoLayer) {
         val fromHold = SystemClock.uptimeMillis() - openAt < 2000
-        l.post {
-            val loc = IntArray(2); l.getLocationOnScreen(loc)
-            l.pivotX = if (fromHold) openX - loc[0] else l.width / 2f
-            l.pivotY = if (fromHold) openY - loc[1] else l.height / 2f
-            l.scaleX = 0.3f; l.scaleY = 0.3f; l.alpha = 0f
-            l.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).withLayer().start()
-        }
+        val decor = act.window.decorView // 층은 decorView 전체(0,0)를 덮으므로 화면 좌표 = 층 좌표
+        l.pivotX = if (fromHold) openX else decor.width / 2f
+        l.pivotY = if (fromHold) openY else decor.height / 2f
+        l.scaleX = 0.3f; l.scaleY = 0.3f; l.alpha = 0f
+        l.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).withLayer().start()
         openAt = 0L
     }
 
