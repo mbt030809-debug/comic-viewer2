@@ -15,8 +15,9 @@ import kotlin.math.abs
 
 /**
  * [영상 계층 3: 화면 층] 영상 전체화면 컨테이너. 층 순서는 고정이고 이 클래스만 바꾼다:
- *   검은 바탕 → 웹 전체화면 화면([setWeb]) → 앱 플레이어 화면([setNative], 검은 바탕으로 웹 화면을 완전히 덮음) → 컨트롤(칩·안내 글자)
- * 그래서 앱 플레이어 재생 중에는 웹 화면(옆 영상 등)이 절대 비쳐 보이지 않는다.
+ *   검은 바탕 → 앱 플레이어 화면([setNative]) → 웹 전체화면 화면([setWeb]) → 컨트롤(칩·안내 글자)
+ * 앱 플레이어는 웹 화면 아래에서 준비하다가 첫 화면이 나오면 웹 화면을 숨긴다([showNative]).
+ * 그래서 넘어가는 동안 검은 화면 없이 웹 영상이 계속 보이고, 넘어간 뒤에는 웹 화면(옆 영상 등)이 비쳐 보이지 않는다.
  * - 가로 스와이프: 탐색(±초, 속도는 [seekSec]로 조절)
  * - 세로 스와이프: 왼쪽 절반 = 화면 밝기, 오른쪽 절반 = 음량
  * - 상단 칩: 화면 맞춤(가로/세로/전체) · 탐색 속도 순환
@@ -179,8 +180,12 @@ class VideoLayer(
     fun setNative(v: android.view.View?) {
         nativeView?.let { removeView(it) }
         nativeView = v
-        if (v != null) addView(v, if (webView != null) 1 else 0, LayoutParams(-1, -1))
+        webView?.visibility = VISIBLE
+        if (v != null) addView(v, 0, LayoutParams(-1, -1)) // 처음엔 웹 화면 아래에서 준비
     }
+
+    /** 앱 플레이어 첫 화면이 나오면 웹 화면을 가려 앱 플레이어가 보이게(층을 옮기지 않아 화면이 다시 만들어지지 않음) */
+    fun showNative() { if (nativeView != null) webView?.visibility = INVISIBLE }
 
     init {
         setBackgroundColor(Color.BLACK)

@@ -94,7 +94,7 @@ class Browser(private val a: MainActivity) {
             @JavascriptInterface
             fun mediaFound(url: String, kind: String, frame: String) = catcher.onFound(url, kind, frame)
             @JavascriptInterface
-            fun videoTime(t: Double) { catcher.lastTime = t }
+            fun videoTime(t: Double) { catcher.lastTime = t; catcher.lastTimeAt = android.os.SystemClock.uptimeMillis() }
             @JavascriptInterface
             fun toggleMenu() {
                 if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }

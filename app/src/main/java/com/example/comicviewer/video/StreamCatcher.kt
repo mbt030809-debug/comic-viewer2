@@ -19,6 +19,12 @@ class StreamCatcher {
     @Volatile var drm = false; private set
     /** 웹 영상의 마지막 재생 위치(초). iframe 안 영상은 바로 읽을 수 없어 수집기가 알려 준다 */
     @Volatile var lastTime = 0.0
+    @Volatile var lastTimeAt = 0L
+    /** 재생 중인 웹 영상의 지금 위치 추정(초): 마지막 보고 + 지난 시간. 3초 넘게 보고가 없으면 null */
+    fun liveTime(): Double? {
+        val dt = android.os.SystemClock.uptimeMillis() - lastTimeAt
+        return if (lastTimeAt > 0 && dt < 3000) lastTime + dt / 1000.0 else null
+    }
 
     private val reqHeaders = object : LinkedHashMap<String, Map<String, String>>(256, 0.75f, false) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Map<String, String>>?) = size > 400
@@ -27,7 +33,7 @@ class StreamCatcher {
     /** 최근 HLS/DASH 목록(영상마다 하나, 화질별 하위 목록은 빼고). 최신이 뒤 */
     private val lists = ArrayList<Stream>()
 
-    fun reset() { stream = null; drm = false; lastTime = 0.0; synchronized(lists) { lists.clear() } }
+    fun reset() { stream = null; drm = false; lastTime = 0.0; lastTimeAt = 0L; synchronized(lists) { lists.clear() } }
 
     fun onRequest(url: String, path: String?, headers: Map<String, String>?) {
         if (headers != null) synchronized(reqHeaders) { reqHeaders[url] = headers }

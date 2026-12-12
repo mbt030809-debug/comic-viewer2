@@ -16,6 +16,7 @@ import androidx.webkit.WebViewFeature
 import com.example.comicviewer.data.AppPrefs
 import org.json.JSONObject
 import org.json.JSONTokener
+import kotlin.math.abs
 
 /**
  * [영상 계층 2: 영상 관리] 전체화면 영상의 유일한 주인.
@@ -69,7 +70,7 @@ class VideoController(
         (view.parent as? ViewGroup)?.removeView(view)
         val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
             { sec -> seek(sec) },
-            { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
+            { m -> prefs.videoFit = m; (native ?: pending)?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
         l.onHold = { exit() }
@@ -234,7 +235,7 @@ class VideoController(
         val fresh = freshInfo()
         if (fresh != null) { info = null; pick(l, fresh); return }
         web.evaluateJavascript(VideoScripts.VIDEO_INFO) { r ->
-            if (layer !== l || native != null) return@evaluateJavascript
+            if (layer !== l || native != null || pending != null) return@evaluateJavascript
             pick(l, runCatching { JSONObject(JSONTokener(r).nextValue() as String) }.getOrNull())
         }
     }
@@ -247,7 +248,7 @@ class VideoController(
         fun hdr(u: String) = catcher.headersFor(u) ?: mapOf("Referer" to (web.url ?: ""))
         val own = if (man.startsWith("http")) StreamCatcher.Stream(man, o?.optString("k").orEmpty(), hdr(man)) else null
         fun go(s: StreamCatcher.Stream?) {
-            if (layer !== l || native != null) return
+            if (layer !== l || native != null || pending != null) return
             if (s != null) { play(l, listOf(s), 0, (t * 1000).toLong()); return }
             if (catcher.drm || src.startsWith("blob:"))
                 Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "이 사이트는 영상 주소를 숨겨서 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
@@ -264,29 +265,55 @@ class VideoController(
         }
     }
 
+    /** 웹 화면 아래에서 준비 중인 앱 플레이어(아직 웹 영상이 재생 중) */
+    private var pending: NativePlayer? = null
+
+    /**
+     * 앱 플레이어를 웹 화면 아래에서 멈춘 채·소리 없이 준비한다. 그동안 웹 영상은 계속 재생되고,
+     * 첫 화면이 나오면([handover]) 웹 영상의 지금 위치로 맞춰 이어받는다. 넘어가는 동안 검은 화면·멈춤이 없다
+     */
     private fun play(l: VideoLayer, cands: List<StreamCatcher.Stream>, i: Int, startMs: Long) {
         val s = cands[i]
         var me: NativePlayer? = null
         val p = NativePlayer(act, s.url, s.kind, s.headers, web.settings.userAgentString, startMs, prefs.videoMaxH, prefs.videoFit) { code ->
             h.post {
-                val cur = native ?: return@post
+                val cur = native ?: pending ?: return@post
                 if (cur !== me || layer !== l) return@post
-                val pos = cur.player.currentPosition.let { if (it > 0) it else startMs }
+                val wasPending = cur === pending
+                val pos = if (wasPending) (catcher.liveTime()?.let { (it * 1000).toLong() } ?: startMs)
+                    else cur.player.currentPosition.let { if (it > 0) it else startMs }
                 if (i + 1 < cands.size) { dropNative(); play(l, cands, i + 1, pos); return@post }
-                stopNative(resumeWeb = true)
+                stopNative(resumeWeb = !wasPending) // 넘기기 전이면 웹 영상은 이미 재생 중
                 Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "앱 플레이어가 이 영상을 열지 못해 웹 플레이어로 재생해요 ($code)", Toast.LENGTH_LONG).show()
             }
         }
         me = p
-        native = p
+        p.player.playWhenReady = false; p.player.volume = 0f
+        pending = p
         l.setNative(p.view)
-        l.setPlayer(p.player)
-        // 영상이 끝나면 전체화면도 닫음
         p.player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { h.post { if (pending === p && layer === l) handover(l, p) } }
             override fun onPlaybackStateChanged(state: Int) {
+                // 화면 없는(소리만) 영상은 첫 화면이 안 오므로 준비되면 조금 뒤 넘김
+                if (state == androidx.media3.common.Player.STATE_READY) h.postDelayed({ if (pending === p && layer === l) handover(l, p) }, 500)
+                // 영상이 끝나면 전체화면도 닫음
                 if (state == androidx.media3.common.Player.STATE_ENDED) h.post { if (native === p) exit() }
             }
         })
+    }
+
+    /** 앱 플레이어로 넘김: 웹 영상의 지금 위치로 맞추고, 웹 화면을 가리고, 웹 영상은 멈춰 잡아 둔다 */
+    private fun handover(l: VideoLayer, p: NativePlayer) {
+        pending = null
+        native = p
+        catcher.liveTime()?.let { t ->
+            val ms = (t * 1000).toLong()
+            if (abs(ms - p.player.currentPosition) > 500) p.player.seekTo(ms)
+        }
+        p.player.volume = 1f
+        p.player.playWhenReady = true
+        l.showNative()
+        l.setPlayer(p.player)
         l.onTap = { native?.toggle() }
         l.removeQuality()
         l.addQuality(prefs.videoMaxH) { hh -> prefs.videoMaxH = hh; native?.setMaxHeight(hh) }
@@ -297,6 +324,7 @@ class VideoController(
 
     /** 앱 플레이어만 걷어냄(웹 영상은 잡아 둔 채) */
     private fun dropNative() {
+        pending?.let { pending = null; layer?.setNative(null); it.release() }
         val p = native ?: return
         native = null
         layer?.let { it.setNative(null); it.setPlayer(null); it.onTap = null; it.removeQuality() }
@@ -304,7 +332,7 @@ class VideoController(
     }
 
     private fun stopNative(resumeWeb: Boolean) {
-        val p = native ?: return
+        val p = native ?: run { dropNative(); return }
         val pos = p.positionSec; val playing = p.playing
         dropNative()
         if (resumeWeb) {
