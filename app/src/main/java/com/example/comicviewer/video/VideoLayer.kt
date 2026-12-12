@@ -39,21 +39,21 @@ class VideoLayer(
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val win = (context as Activity).window
     private val label = TextView(context).apply {
-        setTextColor(Color.WHITE); textSize = 28f; setShadowLayer(8f, 0f, 0f, Color.BLACK)
+        setTextColor(Color.WHITE); textSize = 22f
         gravity = Gravity.CENTER
-        visibility = GONE
     }
-    /** 스와이프 조절 중 수준 바(탐색 위치·밝기·음량) */
-    private val level = android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-        max = 1000
-        progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-        visibility = GONE
-    }
-    private val hud = android.widget.LinearLayout(context).apply {
+    /** 스와이프 조절 중 수준 바: 탐색은 가로, 밝기·음량은 세로(손가락 방향과 같게) */
+    private val hBar = LevelBar(context, false)
+    private val vBar = LevelBar(context, true)
+    private val hud: android.widget.LinearLayout = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
+        background = android.graphics.drawable.GradientDrawable().apply { setColor(0xB0000000.toInt()); cornerRadius = 14 * d }
+        val pad = (16 * d).toInt(); setPadding(pad, pad, pad, pad)
         addView(label)
-        addView(level, android.widget.LinearLayout.LayoutParams((200 * d).toInt(), -2).apply { topMargin = (8 * d).toInt() })
+        addView(hBar, android.widget.LinearLayout.LayoutParams((220 * d).toInt(), (24 * d).toInt()).apply { topMargin = (10 * d).toInt() })
+        addView(vBar, android.widget.LinearLayout.LayoutParams((24 * d).toInt(), (160 * d).toInt()).apply { topMargin = (10 * d).toInt() })
+        visibility = GONE
     }
     private var downX = 0f; private var downY = 0f
     private var mode = 0 // 0=없음 1=탐색 2=밝기 3=음량
@@ -284,23 +284,24 @@ class VideoLayer(
             MotionEvent.ACTION_MOVE -> when (mode) {
                 1 -> {
                     sec = secFor(e.x - downX)
-                    val t = (if (sec >= 0) "+" else "") + sec + "s"
+                    val t = when { sec > 0 -> "▶ 앞으로 ${sec}초"; sec < 0 -> "◀ 뒤로 ${-sec}초"; else -> "0초" }
                     val p = player; val dur = durMs()
-                    if (p != null && dur != null) {
-                        val to = (p.currentPosition + sec * 1000L).coerceIn(0, dur)
-                        show("$t\n${fmt(to)} / ${fmt(dur)}", to.toFloat() / dur)
+                    if (p != null && dur != null && dur > 0) {
+                        val now = p.currentPosition.coerceIn(0, dur)
+                        val to = (now + sec * 1000L).coerceIn(0, dur)
+                        show("$t\n${fmt(now)} → ${fmt(to)} / ${fmt(dur)}", to.toFloat() / dur, now.toFloat() / dur, false)
                     } else show(t)
                 }
                 2 -> if (height > 0) {
                     val v = (startBright + (downY - e.y) / height * 1.2f).coerceIn(0.02f, 1f)
                     win.attributes = win.attributes.apply { screenBrightness = v }
-                    show("밝기 ${(v * 100).toInt()}%", v)
+                    show("밝기 ${(v * 100).toInt()}%" + arrow(v, startBright), v, startBright, true)
                 }
                 3 -> if (height > 0) {
                     val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     val v = (startVol + (downY - e.y) / height * 1.2f * max).toInt().coerceIn(0, max)
                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                    show("음량 ${v * 100 / max}%", v.toFloat() / max)
+                    show("음량 ${v * 100 / max}%" + arrow(v.toFloat(), startVol.toFloat()), v.toFloat() / max, startVol.toFloat() / max, true)
                 }
             }
             MotionEvent.ACTION_UP -> { if (mode == 1 && sec != 0) onSeek(sec); reset() }
@@ -309,9 +310,50 @@ class VideoLayer(
         return true
     }
 
-    private fun show(t: String, frac: Float? = null) {
-        label.text = t; label.visibility = VISIBLE
-        if (frac != null) { level.progress = (frac.coerceIn(0f, 1f) * 1000).toInt(); level.visibility = VISIBLE } else level.visibility = GONE
+    private fun arrow(v: Float, from: Float) = when { v > from + 0.001f -> " ▲"; v < from - 0.001f -> " ▼"; else -> "" }
+
+    /** [frac] 지금 값, [from] 시작 값(눈금), [vertical] 세로 바 */
+    private fun show(t: String, frac: Float? = null, from: Float? = null, vertical: Boolean = false) {
+        label.text = t; hud.visibility = VISIBLE
+        hBar.visibility = if (frac != null && !vertical) VISIBLE else GONE
+        vBar.visibility = if (frac != null && vertical) VISIBLE else GONE
+        if (frac != null) (if (vertical) vBar else hBar).set(frac, from)
     }
-    private fun reset() { mode = 0; sec = 0; label.visibility = GONE; level.visibility = GONE }
+    private fun reset() { mode = 0; sec = 0; hud.visibility = GONE }
+}
+
+/**
+ * 스와이프 수준 바: 회색 길 + 흰 채움 + 지금 값의 흰 점, 시작 값은 노란 눈금.
+ * 가로는 왼쪽 → 오른쪽, 세로는 아래 → 위가 커지는 쪽
+ */
+private class LevelBar(c: Context, private val vertical: Boolean) : android.view.View(c) {
+    private val d = c.resources.displayMetrics.density
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private var value = 0f
+    private var from: Float? = null
+
+    fun set(v: Float, f: Float?) { value = v.coerceIn(0f, 1f); from = f?.coerceIn(0f, 1f); invalidate() }
+
+    override fun onDraw(cv: android.graphics.Canvas) {
+        val r = 9 * d; val th = 6 * d
+        val len = (if (vertical) height else width) - 2 * r
+        val mid = (if (vertical) width else height) / 2f
+        fun at(f: Float) = if (vertical) height - r - f * len else r + f * len
+        fun seg(a: Float, b: Float, color: Int) {
+            paint.color = color
+            val lo = minOf(at(a), at(b)); val hi = maxOf(at(a), at(b))
+            if (vertical) cv.drawRoundRect(mid - th / 2, lo, mid + th / 2, hi, th / 2, th / 2, paint)
+            else cv.drawRoundRect(lo, mid - th / 2, hi, mid + th / 2, th / 2, th / 2, paint)
+        }
+        seg(0f, 1f, 0x55FFFFFF)
+        seg(0f, value, Color.WHITE)
+        from?.let { f ->
+            paint.color = 0xFFFFC107.toInt(); val w = 1.5f * d; val h = 10 * d; val p = at(f)
+            if (vertical) cv.drawRect(mid - h, p - w, mid + h, p + w, paint) else cv.drawRect(p - w, mid - h, p + w, mid + h, paint)
+        }
+        val p = at(value)
+        val cx = if (vertical) mid else p; val cy = if (vertical) p else mid
+        paint.color = 0x88000000.toInt(); cv.drawCircle(cx, cy, r, paint)
+        paint.color = Color.WHITE; cv.drawCircle(cx, cy, r - 1.5f * d, paint)
+    }
 }
