@@ -103,6 +103,8 @@ class Browser(private val a: MainActivity) {
             @JavascriptInterface
             fun videoSession(json: String) { if (shown()) a.runOnUiThread { a.video.onSession(json) } }
             @JavascriptInterface
+            fun videoHold() { if (shown()) a.runOnUiThread { a.video.onHold() } }
+            @JavascriptInterface
             fun setAdMode(on: Boolean) {
                 if (shown()) a.runOnUiThread {
                     adBlockMode = on

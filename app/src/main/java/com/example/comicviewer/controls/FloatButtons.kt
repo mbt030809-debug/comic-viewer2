@@ -11,13 +11,13 @@ import com.example.comicviewer.R
 import kotlin.math.abs
 
 /**
- * [controls] 화면 위에 떠 있는 버튼(자동·아래로·영상): 크기·투명도·위치, 드래그 배치, 편집 모드 표시.
+ * [controls] 화면 위에 떠 있는 버튼(자동·아래로): 크기·투명도·위치, 드래그 배치, 편집 모드 표시.
  * 아래로 버튼 꾹 누르기 = 연속 스크롤(스크롤 자체는 reader가 함).
  */
 class FloatButtons(private val a: MainActivity) {
     var editMode = false
 
-    private fun btns(): List<View> = listOf(R.id.autoBtn, R.id.downBtn, R.id.videoBtn).map { a.findViewById<View>(it) }
+    private fun btns(): List<View> = listOf(R.id.autoBtn, R.id.downBtn).map { a.findViewById<View>(it) }
 
     fun applyBtnSize() {
         val px = (a.prefs.btnSize * a.density).toInt()
@@ -45,7 +45,6 @@ class FloatButtons(private val a: MainActivity) {
     }
 
     fun applyEditVisual() {
-        a.findViewById<View>(R.id.videoBtn).visibility = View.GONE // 영상 전체화면은 두 손가락 벌리기로
         btns().forEach { it.setBackgroundResource(if (editMode) R.drawable.bg_edit else 0) }
         a.findViewById<View>(R.id.editBtn).isSelected = editMode
     }

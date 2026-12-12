@@ -72,7 +72,7 @@ class VideoController(
             { m -> prefs.videoFit = m; native?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
-        l.onPinchIn = { exit() }
+        l.onHold = { exit() }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
         onBars(true)
@@ -96,12 +96,32 @@ class VideoController(
     }
 
     /**
-     * 웹 화면에서 두 손가락 벌리기 → 손가락을 뗀 뒤 처음 닿은 가운데에 합성 탭. 두 손가락이 모두 같은 영상 위에서
-     * 시작했으면 그 프레임(iframe 포함)의 수집기가 사용자 탭 안에서 그 영상을 전체화면으로 연다(아니면 조용히 무시)
+     * 영상 꾹 누르기: 영상이 있는 프레임(iframe 포함)의 수집기가 450ms 누름을 알리면([onHold]) 진동하고,
+     * 손가락을 떼면 누른 자리에 합성 탭 → 그 프레임이 사용자 탭 안에서 그 영상을 전체화면으로 연다
      */
-    val pinch by lazy {
-        val hooked = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) // 수집기 없으면 합성 탭이 페이지를 눌러 버림
-        Pinch(act) { out, x, y -> if (out && !isShowing && hooked) tapAt(x, y) }
+    private val hooked by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) } // 수집기 없으면 합성 탭이 페이지를 눌러 버림
+    private var downX = 0f; private var downY = 0f
+    private var fingerDown = false; private var upAt = 0L
+    private var holdPending = false
+
+    /** 웹 화면 터치(Bars의 터치 리스너가 넘김) */
+    fun onWebTouch(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; fingerDown = true; holdPending = false }
+            MotionEvent.ACTION_POINTER_DOWN -> holdPending = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                fingerDown = false; upAt = SystemClock.uptimeMillis()
+                if (holdPending) { holdPending = false; h.post { tapAt(downX, downY) } }
+            }
+        }
+    }
+
+    /** 페이지가 알린 영상 꾹 누름 */
+    fun onHold() {
+        if (isShowing || !hooked) return
+        web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        if (fingerDown) holdPending = true
+        else if (SystemClock.uptimeMillis() - upAt < 300) tapAt(downX, downY)
     }
 
     private fun tapAt(x: Float, y: Float) {

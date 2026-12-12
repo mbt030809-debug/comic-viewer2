@@ -21,6 +21,7 @@ import kotlin.math.abs
  * - 세로 스와이프: 왼쪽 절반 = 화면 밝기, 오른쪽 절반 = 음량
  * - 상단 칩: 화면 맞춤(가로/세로/전체) · 탐색 속도 순환
  * - 하단 진행바(앱 플레이어 재생 중): 현재/전체 시간, 끌어서 이동, 라이브면 LIVE
+ * - 꾹 누르기: 전체화면 닫기
  * - 칩·진행바는 2초 뒤 자동 숨김, 한 번 톡하면 다시 표시(진행바 끄는 동안은 유지)
  * 탭 등 나머지 터치는 영상 페이지의 자체 컨트롤로 그대로 전달한다(앱 플레이어로 재생 중이면 탭 = 재생/일시정지).
  */
@@ -51,9 +52,11 @@ class VideoLayer(
     private var tapX = 0f; private var tapY = 0f
     private var tapMoved = false; private var tapOnUi = false
     var onTap: (() -> Unit)? = null
-    /** 두 손가락 오므리기(전체화면 닫기) */
-    var onPinchIn: (() -> Unit)? = null
-    private val pinch = Pinch(context) { out, _, _ -> if (!out) onPinchIn?.invoke() }
+    /** 꾹 누르기(전체화면 닫기) */
+    var onHold: (() -> Unit)? = null
+    private val holdRun = Runnable {
+        if (mode == 0 && !tapMoved && !multi) { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onHold?.invoke() }
+    }
     private var multi = false
 
     private fun chip(onClick: (android.view.View) -> Unit): TextView = TextView(context).apply {
@@ -176,7 +179,7 @@ class VideoLayer(
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(tick); removeCallbacks(hideRun)
+        removeCallbacks(tick); removeCallbacks(hideRun); removeCallbacks(holdRun)
         super.onDetachedFromWindow()
     }
 
@@ -205,17 +208,20 @@ class VideoLayer(
         v.visibility == VISIBLE && x >= v.left && x <= v.right && y >= v.top && y <= v.bottom
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        pinch.onTouch(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN -> multi = true
+            MotionEvent.ACTION_POINTER_DOWN -> { multi = true; removeCallbacks(holdRun) }
             MotionEvent.ACTION_DOWN -> {
                 tapX = e.x; tapY = e.y; tapMoved = false; multi = false
                 tapOnUi = isInside(row, e.x, e.y) || isInside(bar, e.x, e.y)
+                removeCallbacks(holdRun)
+                if (!tapOnUi) postDelayed(holdRun, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
-                if (abs(e.x - tapX) > slop || abs(e.y - tapY) > slop) tapMoved = true
+                if (abs(e.x - tapX) > slop || abs(e.y - tapY) > slop) { tapMoved = true; removeCallbacks(holdRun) }
             }
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(holdRun)
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(holdRun)
                 if (!tapMoved && !multi && mode == 0 && !tapOnUi) {
                     if (row.visibility == VISIBLE) hideRun.run() else showControls()
                     onTap?.invoke()
