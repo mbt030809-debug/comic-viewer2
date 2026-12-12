@@ -75,6 +75,7 @@ class VideoController(
         l.onHold = { exit() }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
+        grow(l)
         onBars(true)
         for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
         h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.VIDEO_PLAY, null) }, 250)
@@ -103,6 +104,7 @@ class VideoController(
     private var downX = 0f; private var downY = 0f
     private var fingerDown = false; private var upAt = 0L
     private var holdPending = false
+    private var openX = -1f; private var openY = -1f; private var openAt = 0L
 
     /** 웹 화면 터치(Bars의 터치 리스너가 넘김) */
     fun onWebTouch(e: MotionEvent) {
@@ -111,7 +113,7 @@ class VideoController(
             MotionEvent.ACTION_POINTER_DOWN -> holdPending = false
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 fingerDown = false; upAt = SystemClock.uptimeMillis()
-                if (holdPending) { holdPending = false; h.post { tapAt(downX, downY) } }
+                if (holdPending) { holdPending = false; markOpen(); h.post { tapAt(downX, downY) } }
             }
         }
     }
@@ -121,7 +123,27 @@ class VideoController(
         if (isShowing || !hooked) return
         web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         if (fingerDown) holdPending = true
-        else if (SystemClock.uptimeMillis() - upAt < 300) tapAt(downX, downY)
+        else if (SystemClock.uptimeMillis() - upAt < 300) { markOpen(); tapAt(downX, downY) }
+    }
+
+    /** 꾹 누른 자리(화면 좌표)를 기억: 전체화면이 그 자리에서 커지게 */
+    private fun markOpen() {
+        val loc = IntArray(2); web.getLocationOnScreen(loc)
+        openX = loc[0] + downX; openY = loc[1] + downY; openAt = SystemClock.uptimeMillis()
+    }
+
+    /** 전체화면이 꾹 누른 자리(없으면 가운데)에서 커지는 애니메이션 */
+    private fun grow(l: VideoLayer) {
+        val fromHold = SystemClock.uptimeMillis() - openAt < 2000
+        l.post {
+            val loc = IntArray(2); l.getLocationOnScreen(loc)
+            l.pivotX = if (fromHold) openX - loc[0] else l.width / 2f
+            l.pivotY = if (fromHold) openY - loc[1] else l.height / 2f
+            l.scaleX = 0.3f; l.scaleY = 0.3f; l.alpha = 0f
+            l.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).withLayer().start()
+        }
+        openAt = 0L
     }
 
     private fun tapAt(x: Float, y: Float) {

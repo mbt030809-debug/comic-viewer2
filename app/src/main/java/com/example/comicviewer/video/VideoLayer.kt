@@ -39,7 +39,20 @@ class VideoLayer(
     private val win = (context as Activity).window
     private val label = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 28f; setShadowLayer(8f, 0f, 0f, Color.BLACK)
+        gravity = Gravity.CENTER
         visibility = GONE
+    }
+    /** 스와이프 조절 중 수준 바(탐색 위치·밝기·음량) */
+    private val level = android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 1000
+        progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        visibility = GONE
+    }
+    private val hud = android.widget.LinearLayout(context).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        addView(label)
+        addView(level, android.widget.LinearLayout.LayoutParams((200 * d).toInt(), -2).apply { topMargin = (8 * d).toInt() })
     }
     private var downX = 0f; private var downY = 0f
     private var mode = 0 // 0=없음 1=탐색 2=밝기 3=음량
@@ -171,7 +184,7 @@ class VideoLayer(
 
     init {
         setBackgroundColor(Color.BLACK)
-        addView(label, LayoutParams(-2, -2, Gravity.CENTER))
+        addView(hud, LayoutParams(-2, -2, Gravity.CENTER))
         addView(row, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = (12 * d).toInt(); rightMargin = (12 * d).toInt() })
         addView(bar, LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = (12 * d).toInt() })
         refreshChips()
@@ -255,18 +268,23 @@ class VideoLayer(
             MotionEvent.ACTION_MOVE -> when (mode) {
                 1 -> {
                     sec = secFor(e.x - downX)
-                    show((if (sec >= 0) "+" else "") + sec + "s")
+                    val t = (if (sec >= 0) "+" else "") + sec + "s"
+                    val p = player; val dur = durMs()
+                    if (p != null && dur != null) {
+                        val to = (p.currentPosition + sec * 1000L).coerceIn(0, dur)
+                        show("$t\n${fmt(to)} / ${fmt(dur)}", to.toFloat() / dur)
+                    } else show(t)
                 }
                 2 -> if (height > 0) {
                     val v = (startBright + (downY - e.y) / height * 1.2f).coerceIn(0.02f, 1f)
                     win.attributes = win.attributes.apply { screenBrightness = v }
-                    show("밝기 ${(v * 100).toInt()}%")
+                    show("밝기 ${(v * 100).toInt()}%", v)
                 }
                 3 -> if (height > 0) {
                     val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     val v = (startVol + (downY - e.y) / height * 1.2f * max).toInt().coerceIn(0, max)
                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                    show("음량 ${v * 100 / max}%")
+                    show("음량 ${v * 100 / max}%", v.toFloat() / max)
                 }
             }
             MotionEvent.ACTION_UP -> { if (mode == 1 && sec != 0) onSeek(sec); reset() }
@@ -275,6 +293,9 @@ class VideoLayer(
         return true
     }
 
-    private fun show(t: String) { label.text = t; label.visibility = VISIBLE }
-    private fun reset() { mode = 0; sec = 0; label.visibility = GONE }
+    private fun show(t: String, frac: Float? = null) {
+        label.text = t; label.visibility = VISIBLE
+        if (frac != null) { level.progress = (frac.coerceIn(0f, 1f) * 1000).toInt(); level.visibility = VISIBLE } else level.visibility = GONE
+    }
+    private fun reset() { mode = 0; sec = 0; label.visibility = GONE; level.visibility = GONE }
 }
