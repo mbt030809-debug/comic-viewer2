@@ -76,18 +76,20 @@ class VideoController(
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
         l.onHold = { exit() }
+        l.setAppMode(prefs.videoApp)
+        l.onPlayerMode = { app -> prefs.videoApp = app; switchPlayer(l, app) }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
-        // 웹 영상은 지금 위치에서 멈춰 둔다. 검은 화면이 커지는 동안 앱 플레이어가 이 위치부터 받아 두고, 준비되면 보이며 재생
-        startGuess = catcher.liveTime() ?: catcher.lastTime
-        web.evaluateJavascript(VideoScripts.FRAMES_PAUSE, null)
-        web.evaluateJavascript(VideoScripts.VIDEO_PAUSE, null)
-        grown = false; settled = false; revealed = false; ready = null; useWeb = false
+        grown = false; settled = false; revealed = false; ready = null; useWeb = !prefs.videoApp; webPos = -1.0
+        // 앱 플레이어: 웹 영상은 지금 위치에서 멈춰 둔다. 검은 화면이 커지는 동안 앱 플레이어가 이 위치부터 받아 두고, 준비되면 보이며 재생
+        // 웹 플레이어: 검은 화면이 커진 뒤 사이트 영상을 그대로 보임
+        if (!useWeb) pauseWeb()
         l.alpha = 0f
         grow(l, animate = !re)
         whenSettled(l) { settled = true; tryReveal(l) }
         // 화면 맞춤은 보이기 전에 적용(웹으로 재생할 때 비율이 바뀌지 않게). 뒤의 것은 사이트가 되돌린 경우용(같은 값이면 변화 없음)
         for (t in longArrayOf(0, 100, 300, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
+        if (useWeb) return
         // 앱 플레이어가 끝내 준비되지 못하면 검은 화면에 갇히지 않게 웹 영상으로
         h.postDelayed({
             if (layer === l && !revealed) { webFallback(l, -1.0); Toast.makeText(act, "앱 플레이어 준비가 늦어 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show() }
@@ -125,7 +127,29 @@ class VideoController(
         if (layer !== l) return
         dropNative(); ready = null
         useWeb = true; webPos = sec
+        l.setAppMode(false)
         if (revealed) resumeWeb(sec) else tryReveal(l)
+    }
+
+    private fun pauseWeb() {
+        startGuess = catcher.liveTime() ?: catcher.lastTime
+        web.evaluateJavascript(VideoScripts.FRAMES_PAUSE, null)
+        web.evaluateJavascript(VideoScripts.VIDEO_PAUSE, null)
+    }
+
+    /** 재생기 칩: 앱 → 웹은 앱 플레이어 위치에서 웹 영상 이어 재생, 웹 → 앱은 웹 영상을 멈추고 그 위치부터 앱 플레이어 준비 */
+    private fun switchPlayer(l: VideoLayer, app: Boolean) {
+        if (layer !== l) return
+        if (!app) {
+            useWeb = true; webPos = -1.0
+            if (native != null) stopNative(resumeWeb = true) else webFallback(l, -1.0)
+            return
+        }
+        if (native != null || pending != null) return
+        useWeb = false
+        pauseWeb()
+        info = null
+        startNative(l)
     }
 
     private fun resumeWeb(sec: Double) {
@@ -357,7 +381,7 @@ class VideoController(
                 val pos = if (wasPending) startMs else cur.player.currentPosition.let { if (it > 0) it else startMs }
                 if (i + 1 < cands.size) { dropNative(); play(l, cands, i + 1, pos); return@post }
                 if (wasPending) webFallback(l, if (revealed) pos / 1000.0 else -1.0) // 보이기 전이면 웹 영상은 멈춘 자리 그대로
-                else stopNative(resumeWeb = true)
+                else { stopNative(resumeWeb = true); l.setAppMode(false) }
                 Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "앱 플레이어가 이 영상을 열지 못해 웹 플레이어로 재생해요 ($code)", Toast.LENGTH_LONG).show()
             }
         }

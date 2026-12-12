@@ -121,6 +121,11 @@ class AppPrefs(context: Context) {
         get() = raw.getInt("videoSeekSec", 120)
         set(v) = raw.edit().putInt("videoSeekSec", v).apply()
 
+    /** 전체화면 재생기: true=앱 플레이어(기본), false=웹 플레이어(사이트 자체) */
+    var videoApp: Boolean
+        get() = raw.getBoolean("videoApp", true)
+        set(v) = raw.edit().putBoolean("videoApp", v).apply()
+
     /** 앱 플레이어 화질 상한(세로 픽셀, 0=자동) */
     var videoMaxH: Int
         get() = raw.getInt("videoMaxH", 0)

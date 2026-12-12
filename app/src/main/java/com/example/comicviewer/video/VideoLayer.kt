@@ -81,13 +81,23 @@ class VideoLayer(
     private val fitChip: TextView = chip {
         this.fit = (this.fit + 1) % 3; refreshChips(); onFit(this.fit); showControls()
     }
+    /** 재생기 칩: 누르면 앱 플레이어 ↔ 웹 플레이어 */
+    var onPlayerMode: ((Boolean) -> Unit)? = null
+    private var appMode = true
+    private val playerChip: TextView = chip {
+        appMode = !appMode; refreshChips(); onPlayerMode?.invoke(appMode); showControls()
+    }
+    /** 지금 재생 중인 재생기를 칩에 표시 */
+    fun setAppMode(app: Boolean) { appMode = app; refreshChips() }
     private val speedChip: TextView = chip {
         val i = speeds.indexOf(seekSec).let { if (it < 0) 2 else it }
         seekSec = speeds[(i + 1) % speeds.size]; refreshChips(); onSeekSecChanged(seekSec); showControls()
     }
     private val row: android.widget.LinearLayout = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
-        addView(fitChip); addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
+        addView(playerChip)
+        addView(fitChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
+        addView(speedChip, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * d).toInt() })
     }
 
     private fun timeText(): TextView = TextView(context).apply {
@@ -218,6 +228,7 @@ class VideoLayer(
     fun removeQuality() { qualityChip?.let { row.removeView(it) }; qualityChip = null }
 
     private fun refreshChips() {
+        playerChip.text = if (appMode) "앱 플레이어" else "웹 플레이어"
         fitChip.text = fitNames[fit]
         speedChip.text = "${seekSec}초"
     }
