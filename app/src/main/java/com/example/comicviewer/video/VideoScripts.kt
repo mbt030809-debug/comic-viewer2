@@ -91,7 +91,7 @@ document.addEventListener('play',function(e){var v=e.target;if(!v||v.tagName!='V
   try{window.top.postMessage({__cv:'solo',id:v.__cvId},'*')}catch(x){}}},true);
 window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return;
  if(d.__cv=='pause'){window.__cvHold=1;all(function(v){if(!v.paused){v.__cvPaused=1;v.pause()}})}
- else if(d.__cv=='resume'){window.__cvHold=0;all(function(v){if(v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();try{v.currentTime=d.t}catch(x){}
+ else if(d.__cv=='resume'){window.__cvHold=0;all(function(v){if(v.__cvPaused){v.__cvPaused=0;window.__cvTap=Date.now();if(d.t>=0){try{v.currentTime=d.t}catch(x){}}
    if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}})}
  else if(d.__cv=='unhold'){window.__cvHold=0;all(function(v){v.__cvPaused=0})}
  else if(d.__cv=='solo'){all(function(v){if(v.__cvId!==d.id&&!v.paused){try{v.pause()}catch(x){}}})}
@@ -185,14 +185,6 @@ var v=(S&&S.v&&document.contains(S.v)&&(r===S.v||r.contains(S.v)))?S.v:r.tagName
   [].forEach.call(document.querySelectorAll('*'),function(x){if(x.__cvHid){x.__cvHid=0;x.style.visibility=x.__cvVis||''}})};
   document.addEventListener('fullscreenchange',f);document.addEventListener('webkitfullscreenchange',f)}}"""
 
-    /** 전체화면 전환 직후 일시정지됐으면 재생 유지 */
-    const val VIDEO_PLAY = """(function(){
-window.__cvTap=Date.now();
-$FS_V
-$FS_SOLO
-if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
-})()"""
-
     /** 전체화면 영상 맞춤: 0=가로 맞춤, 1=세로 맞춤, 2=전체 보이게(contain) */
     fun videoFit(mode: Int) = """(function(){
 $FS_V
@@ -220,10 +212,10 @@ $FS_V
 if(v)v.pause();
 })()"""
 
-    /** 앱 플레이어에서 돌아올 때 웹 영상 위치 맞추고 필요하면 이어서 재생 */
+    /** 앱 플레이어에서 돌아올 때 웹 영상 위치 맞추고(t<0이면 멈춘 자리 그대로) 필요하면 이어서 재생 */
     fun videoResume(t: Double, play: Boolean) = """(function(){
 $FS_V
-if(!v)return;v.currentTime=$t;window.__cvTap=Date.now();
+if(!v)return;if($t>=0)v.currentTime=$t;window.__cvTap=Date.now();
 if($play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
 
