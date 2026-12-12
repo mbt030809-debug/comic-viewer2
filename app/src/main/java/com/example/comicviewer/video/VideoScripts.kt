@@ -98,19 +98,19 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
  else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
   if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
  bc(d)});
-// 영상 꾹 누르기: 손가락 하나로 영상 위를 450ms 움직이지 않고 누르면 앱에 알림(진동). 손을 떼면 앱이 그 자리에 보내는
-// 합성 클릭 안에서 그 영상을 전체화면으로 연다. 누르는 동안 페이지의 길게 누르기 메뉴·선택은 막음
+// 영상 꾹 누르기: 손가락 하나로 영상 위를 450ms 움직이지 않고 누르면 앱에 알림(진동). 앱이 곧바로 그 자리에 보내는
+// 합성 클릭 안에서 그 영상을 전체화면으로 연다(손 떼기 기다리지 않음). 누르는 동안 페이지의 길게 누르기 메뉴·선택은 막음
 var lp=null;
 function vAt(e,x,y){try{var p=e.composedPath();for(var i=0;i<p.length;i++)if(p[i].tagName=='VIDEO')return p[i]}catch(z){}
  try{var els=document.elementsFromPoint(x,y);for(var j=0;j<els.length;j++)if(els[j].tagName=='VIDEO')return els[j]}catch(z){}return null}
 function lpOff(){if(lp&&!lp.end){clearTimeout(lp.tm);lp=null}}
 window.addEventListener('touchstart',function(e){
- if(lp&&lp.end&&Date.now()-lp.end<600)return;
+ if(lp&&lp.end&&Date.now()-lp.end<1000)return;
  if(lp)clearTimeout(lp.tm);lp=null;
  if(e.touches.length!=1)return;
  var t=e.touches[0],v=vAt(e,t.clientX,t.clientY);if(!v)return;
  var L=lp={v:v,x:t.clientX,y:t.clientY,held:0,end:0};
- L.tm=setTimeout(function(){if(lp!==L)return;L.held=1;var b=B();if(b&&b.videoHold)b.videoHold()},450)},{capture:true,passive:true});
+ L.tm=setTimeout(function(){if(lp!==L)return;L.held=1;L.end=Date.now();var b=B();if(b&&b.videoHold)b.videoHold()},450)},{capture:true,passive:true});
 window.addEventListener('touchmove',function(e){if(!lp||lp.end)return;var t=e.touches[0];
  if(e.touches.length!=1||Math.abs(t.clientX-lp.x)>10||Math.abs(t.clientY-lp.y)>10)lpOff()},{capture:true,passive:true});
 function lpEnd(e){if(!lp||lp.end||e.touches.length)return;clearTimeout(lp.tm);if(lp.held)lp.end=Date.now();else lp=null}
@@ -124,9 +124,9 @@ window.__cvOpen=function(v){window.__cvS={v:v};function f(){window.__cvS=null}
  try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(z){}
  try{var q=v.requestFullscreen||v.webkitRequestFullscreen;if(q){var p=q.call(v);if(p&&p.catch)p.catch(f)}
   else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else f()}catch(z){f()}};
-// 꾹 누르기를 뗀 직후(600ms) 클릭은 앱의 합성 탭: 페이지로 보내지 않고 그 영상을 한 번만 연다
+// 꾹 누른 직후(1초) 클릭은 앱의 합성 탭: 페이지로 보내지 않고 그 영상을 한 번만 연다
 window.addEventListener('click',function(e){var L=lp;if(!L||!L.end)return;
- if(Date.now()-L.end>600){lp=null;return}
+ if(Date.now()-L.end>1000){lp=null;return}
  e.stopImmediatePropagation();e.preventDefault();
  if(!L.done){L.done=1;if(document.contains(L.v))window.__cvOpen(L.v)}},true);
 function most(r){var v=null,bs=0;[].forEach.call(r.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();

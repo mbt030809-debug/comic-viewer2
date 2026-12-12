@@ -37,7 +37,7 @@ class NativePlayer(
     startMs: Long,
     maxH: Int,
     private var fit: Int,
-    private val onFail: () -> Unit
+    private val onFail: (String) -> Unit
 ) {
     /** 검은 바탕 전체 크기 화면(영상은 가운데). 아래 웹 화면을 완전히 덮고 탭이 웹으로 새지 않게 한다 */
     val view = FrameLayout(ctx).apply { setBackgroundColor(android.graphics.Color.BLACK); setOnTouchListener { _, _ -> true } }
@@ -81,7 +81,7 @@ class NativePlayer(
             override fun onPlayerError(error: PlaybackException) {
                 // 재생이 된 뒤 네트워크가 잠깐 끊긴 것은 같은 주소로 그 자리부터 다시(최대 3번, 1·2·3초 뒤). 그 밖은 다음 후보로
                 val net = error.errorCode in 2000..2999 || error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                if (!(played && net && retries < 3)) { onFail(); return }
+                if (!(played && net && retries < 3)) { onFail(error.errorCodeName); return }
                 retries++
                 view.postDelayed({
                     if (released) return@postDelayed

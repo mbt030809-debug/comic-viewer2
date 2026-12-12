@@ -62,9 +62,9 @@ class VideoController(
         h.removeCallbacks(restoreRun)
         webView = view; cb = callback
         shownAt = SystemClock.uptimeMillis()
+        val re = reentering
         if (!reentering) { prevOrientation = act.requestedOrientation; retried = false }
         reentering = false
-        act.requestedOrientation = orientation()
         view.setBackgroundColor(android.graphics.Color.BLACK)
         (view.parent as? ViewGroup)?.removeView(view)
         val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
@@ -75,13 +75,16 @@ class VideoController(
         l.onHold = { exit() }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
-        grow(l)
-        onBars(true)
+        // 화면 돌리기·시스템 바 숨기기는 화면 전체를 다시 배치하므로 커지는 애니메이션이 끝난 뒤에
+        val settle = {
+            if (layer === l) { act.requestedOrientation = orientation(); shownAt = SystemClock.uptimeMillis(); onBars(true) }
+        }
+        if (re) settle() else grow(l, settle)
         for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
         h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.VIDEO_PLAY, null) }, 250)
         // 전체화면이 된 프레임의 세션 알림을 기다렸다가 시작(이미 왔으면 바로). 알림이 없으면 메인 프레임에서 직접 읽음
-        if (freshInfo() != null) startNative(l)
-        else h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, 800)
+        // 앱 플레이어 만들기도 무거우니 애니메이션(220ms) 뒤에
+        h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, if (freshInfo() != null) 240 else 800)
     }
 
     // 이번 전체화면 세션 정보: 전체화면이 된 프레임(iframe 포함)이 알림. 닫을 때 버림
@@ -93,37 +96,50 @@ class VideoController(
     /** 전체화면이 된 프레임이 알린 세션(대상 영상의 주소·위치·목록·길이) */
     fun onSession(json: String) {
         info = runCatching { JSONObject(json) }.getOrNull(); infoAt = SystemClock.uptimeMillis()
-        layer?.let { if (startedFor !== it) startNative(it) }
+        layer?.let { l -> if (startedFor !== l) h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, if (growing) 240 else 0) }
     }
 
     /**
-     * 영상 꾹 누르기: 영상이 있는 프레임(iframe 포함)의 수집기가 450ms 누름을 알리면([onHold]) 진동하고,
-     * 손가락을 떼면 누른 자리에 합성 탭 → 그 프레임이 사용자 탭 안에서 그 영상을 전체화면으로 연다
+     * 영상 꾹 누르기: 영상이 있는 프레임(iframe 포함)의 수집기가 450ms 누름을 알리면([onHold]) 진동하고 바로
+     * 누르던 터치를 웹에서 취소한 뒤 누른 자리에 합성 탭 → 그 프레임이 사용자 탭 안에서 그 영상을 전체화면으로 연다.
+     * 손가락을 뗄 때까지 남은 진짜 터치는 웹으로 보내지 않는다
      */
     private val hooked by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) } // 수집기 없으면 합성 탭이 페이지를 눌러 버림
     private var downX = 0f; private var downY = 0f
     private var fingerDown = false; private var upAt = 0L
-    private var holdPending = false
+    private var swallow = false   // 꾹 눌러 연 뒤 손가락을 뗄 때까지 웹으로 안 보냄
+    private var synth = false     // 앱이 보내는 합성 터치 중
+    private var growing = false
+    private var cover: View? = null
     private var openX = -1f; private var openY = -1f; private var openAt = 0L
 
-    /** 웹 화면 터치(Bars의 터치 리스너가 넘김) */
-    fun onWebTouch(e: MotionEvent) {
+    /** 웹 화면 터치(Bars의 터치 리스너가 넘김). true면 이 터치는 웹으로 보내지 않음 */
+    fun onWebTouch(e: MotionEvent): Boolean {
+        if (synth) return false
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; fingerDown = true; holdPending = false }
-            MotionEvent.ACTION_POINTER_DOWN -> holdPending = false
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; fingerDown = true; swallow = false }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 fingerDown = false; upAt = SystemClock.uptimeMillis()
-                if (holdPending) { holdPending = false; markOpen(); h.post { tapAt(downX, downY) } }
+                if (swallow) { swallow = false; return true }
             }
         }
+        return swallow
     }
 
-    /** 페이지가 알린 영상 꾹 누름 */
+    /** 페이지가 알린 영상 꾹 누름: 손을 떼기 전에 바로 연다 */
     fun onHold() {
         if (isShowing || !hooked) return
+        if (!fingerDown && SystemClock.uptimeMillis() - upAt > 1000) return
         web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        if (fingerDown) holdPending = true
-        else if (SystemClock.uptimeMillis() - upAt < 300) { markOpen(); tapAt(downX, downY) }
+        markOpen()
+        if (fingerDown) {
+            swallow = true
+            val now = SystemClock.uptimeMillis()
+            val c = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, downY, 0)
+            synth = true; try { web.dispatchTouchEvent(c) } finally { synth = false }
+            c.recycle()
+        }
+        tapAt(downX, downY)
     }
 
     /** 꾹 누른 자리(화면 좌표)를 기억: 전체화면이 그 자리에서 커지게 */
@@ -132,23 +148,37 @@ class VideoController(
         openX = loc[0] + downX; openY = loc[1] + downY; openAt = SystemClock.uptimeMillis()
     }
 
-    /** 전체화면이 꾹 누른 자리(없으면 가운데)에서 커지는 애니메이션 */
-    private fun grow(l: VideoLayer) {
+    /**
+     * 전체화면이 꾹 누른 자리(없으면 가운데)에서 커지는 애니메이션.
+     * 웹 화면·영상이 든 층을 직접 키우면 매 프레임 다시 그려 끊기므로, 검은 판만 키우고 층은 끝난 뒤 보인다
+     */
+    private fun grow(l: VideoLayer, done: () -> Unit) {
         val fromHold = SystemClock.uptimeMillis() - openAt < 2000
-        val decor = act.window.decorView // 층은 decorView 전체(0,0)를 덮으므로 화면 좌표 = 층 좌표
-        l.pivotX = if (fromHold) openX else decor.width / 2f
-        l.pivotY = if (fromHold) openY else decor.height / 2f
-        l.scaleX = 0.3f; l.scaleY = 0.3f; l.alpha = 0f
-        l.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
-            .setInterpolator(android.view.animation.DecelerateInterpolator()).withLayer().start()
         openAt = 0L
+        val decor = act.window.decorView as ViewGroup // decorView 전체(0,0)를 덮으므로 화면 좌표 = 판 좌표
+        val c = View(act).apply { setBackgroundColor(android.graphics.Color.BLACK) }
+        decor.addView(c, ViewGroup.LayoutParams(-1, -1))
+        cover = c; growing = true
+        l.alpha = 0f
+        c.pivotX = if (fromHold) openX else decor.width / 2f
+        c.pivotY = if (fromHold) openY else decor.height / 2f
+        c.scaleX = 0.3f; c.scaleY = 0.3f; c.alpha = 0.6f
+        c.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction { dropCover(); l.alpha = 1f; done() }.start()
+    }
+
+    private fun dropCover() {
+        cover?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }
+        cover = null; growing = false
     }
 
     private fun tapAt(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
         val up = MotionEvent.obtain(now, now + 20, MotionEvent.ACTION_UP, x, y, 0)
-        web.dispatchTouchEvent(down); web.dispatchTouchEvent(up)
+        synth = true
+        try { web.dispatchTouchEvent(down); web.dispatchTouchEvent(up) } finally { synth = false }
         down.recycle(); up.recycle()
     }
 
@@ -171,6 +201,7 @@ class VideoController(
         web.evaluateJavascript(VideoScripts.SESSION_END, null)
         info = null; startedFor = null
         h.removeCallbacksAndMessages(null)
+        dropCover()
         layer?.let { it.removeAllViews(); (act.window.decorView as ViewGroup).removeView(it) }
         layer = null
         webView = null
@@ -236,14 +267,14 @@ class VideoController(
     private fun play(l: VideoLayer, cands: List<StreamCatcher.Stream>, i: Int, startMs: Long) {
         val s = cands[i]
         var me: NativePlayer? = null
-        val p = NativePlayer(act, s.url, s.kind, s.headers, web.settings.userAgentString, startMs, prefs.videoMaxH, prefs.videoFit) {
+        val p = NativePlayer(act, s.url, s.kind, s.headers, web.settings.userAgentString, startMs, prefs.videoMaxH, prefs.videoFit) { code ->
             h.post {
                 val cur = native ?: return@post
                 if (cur !== me || layer !== l) return@post
                 val pos = cur.player.currentPosition.let { if (it > 0) it else startMs }
                 if (i + 1 < cands.size) { dropNative(); play(l, cands, i + 1, pos); return@post }
                 stopNative(resumeWeb = true)
-                Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "앱 플레이어가 이 영상을 열지 못해 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
+                Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "앱 플레이어가 이 영상을 열지 못해 웹 플레이어로 재생해요 ($code)", Toast.LENGTH_LONG).show()
             }
         }
         me = p

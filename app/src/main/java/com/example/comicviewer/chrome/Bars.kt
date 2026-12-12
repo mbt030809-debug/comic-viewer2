@@ -198,7 +198,13 @@ class Bars(private val a: MainActivity) {
         var draggingBar = false; var barMoved = false; var barH = 0f
         var vt: VelocityTracker? = null
         w.setOnTouchListener { _, e ->
-            a.video.onWebTouch(e)
+            // 영상을 꾹 눌러 연 뒤 손을 뗄 때까지는 웹·바로 보내지 않음
+            if (a.video.onWebTouch(e)) {
+                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    a.reader.touching = false; a.reader.touchEndAt = System.currentTimeMillis()
+                }
+                return@setOnTouchListener true
+            }
             // rawY 기준으로 속도 추적(툴바 이동 중에도 진짜 손가락 플링 속도 보존)
             val rawEv = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
             when (e.actionMasked) {
