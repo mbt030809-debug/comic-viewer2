@@ -390,8 +390,15 @@ object Sheets {
             }
         }
 
-        // 3. 동영상 (전체화면 방향 · 맞춤 · 탐색 속도)
+        // 3. 동영상 (재생기 · 전체화면 방향 · 맞춤 · 탐색 속도)
         group("동영상", R.drawable.ic_video) {
+            // 전체화면 칩과 같은 값(prefs.videoApp)
+            lateinit var playerChip: TextView
+            fun playerName() = if (prefs.videoApp) "앱 플레이어" else "웹 플레이어"
+            playerChip = actionRow("재생기", playerName()) {
+                prefs.videoApp = !prefs.videoApp
+                playerChip.text = playerName()
+            }!!
             val orients = listOf("가로 고정", "세로 고정", "자동 회전")
             lateinit var orientChip: TextView
             orientChip = actionRow("화면 방향", orients[prefs.videoOrient.coerceIn(0, 2)]) {
