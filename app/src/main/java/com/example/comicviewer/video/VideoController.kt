@@ -185,7 +185,7 @@ class VideoController(
     /** 전체화면이 된 프레임이 알린 세션(대상 영상의 주소·위치·목록·길이) */
     fun onSession(json: String) {
         info = runCatching { JSONObject(json) }.getOrNull(); infoAt = SystemClock.uptimeMillis()
-        layer?.let { l -> if (startedFor !== l) startNative(l) }
+        layer?.let { l -> if (startedFor !== l && !useWeb) startNative(l) } // 웹 플레이어로 볼 때는 시작 안 함
     }
 
     /**
