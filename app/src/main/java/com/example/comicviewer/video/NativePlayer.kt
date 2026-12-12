@@ -2,7 +2,7 @@ package com.example.comicviewer.video
 
 import android.content.Context
 import android.view.Gravity
-import android.view.TextureView
+import android.view.SurfaceView
 import android.webkit.CookieManager
 import android.widget.FrameLayout
 import androidx.media3.common.MediaItem
@@ -41,9 +41,10 @@ class NativePlayer(
 ) {
     /** 검은 바탕 전체 크기 화면(영상은 가운데). 아래 웹 화면을 완전히 덮고 탭이 웹으로 새지 않게 한다 */
     val view = FrameLayout(ctx).apply { setBackgroundColor(android.graphics.Color.BLACK); setOnTouchListener { _, _ -> true } }
-    private val surface = TextureView(ctx)
+    private val surface = SurfaceView(ctx) // TextureView보다 프레임 손실·전력 소모가 적음
     val player: ExoPlayer
     private var vw = 0; private var vh = 0
+    private var played = false; private var retries = 0; private var released = false
 
     init {
         val props = HashMap(headers.filterKeys {
@@ -75,9 +76,20 @@ class NativePlayer(
         view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
             if (r - l != orr - ol || b - t != ob - ot) view.post { layout() }
         }
-        player.setVideoTextureView(surface)
+        player.setVideoSurfaceView(surface)
         player.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { onFail() }
+            override fun onPlayerError(error: PlaybackException) {
+                // 재생이 된 뒤 네트워크가 잠깐 끊긴 것은 같은 주소로 그 자리부터 다시(최대 3번, 1·2·3초 뒤). 그 밖은 다음 후보로
+                val net = error.errorCode in 2000..2999 || error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                if (!(played && net && retries < 3)) { onFail(); return }
+                retries++
+                view.postDelayed({
+                    if (released) return@postDelayed
+                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.seekToDefaultPosition()
+                    player.prepare()
+                }, retries * 1000L)
+            }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { played = true; retries = 0 } }
             override fun onIsPlayingChanged(isPlaying: Boolean) { view.keepScreenOn = isPlaying } // 재생 중 화면 꺼짐 방지
             override fun onVideoSizeChanged(s: VideoSize) {
                 vw = (s.width * s.pixelWidthHeightRatio).toInt(); vh = s.height; layout()
@@ -112,7 +124,7 @@ class NativePlayer(
         surface.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
     }
 
-    fun release() { player.release() }
+    fun release() { released = true; player.release() }
 }
 
 /**

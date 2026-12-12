@@ -64,8 +64,19 @@ class StreamCatcher {
      */
     fun matchDuration(first: Stream?, dur: Double, ua: String): Stream? {
         val cands = (listOfNotNull(first) + synchronized(lists) { lists.reversed() }).distinctBy { it.url }.take(8)
+        if (cands.isEmpty()) return null
         val tol = maxOf(1.0, dur * 0.02)
-        return cands.firstOrNull { s -> durationOf(s, ua)?.let { abs(it - dur) <= tol } == true }
+        // 후보를 한꺼번에 받아 보고(최대 4초), 앞 순서(그 영상 자신의 목록 먼저)부터 길이가 맞는 것
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(cands.size)
+        try {
+            val fs = cands.map { s -> pool.submit<Double?> { durationOf(s, ua) } }
+            val end = System.currentTimeMillis() + 4000
+            val i = cands.indices.firstOrNull { i ->
+                runCatching { fs[i].get(maxOf(0L, end - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    .getOrNull()?.let { abs(it - dur) <= tol } == true
+            }
+            return i?.let { cands[it] }
+        } finally { pool.shutdownNow() }
     }
 
     private fun durationOf(s: Stream, ua: String): Double? {

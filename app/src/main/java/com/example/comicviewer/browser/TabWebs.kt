@@ -99,13 +99,18 @@ class TabWebs(private val a: MainActivity) {
     /** 앱이 다시 보일 때: 오래 안 본 탭 정리 */
     fun onResume() = trim()
 
-    /** 메모리가 모자라면 가려진 탭을 모두 내려놓는다(앱이 뒤로 가기만 한 때는 그대로 둠) */
+    /**
+     * 메모리가 모자랄 때: 조금 모자라면(앱을 잠깐 내려놓은 때 포함) 가장 최근에 본 가려진 탭 하나는 남기고,
+     * 아주 모자랄 때만 가려진 탭을 모두 내려놓는다(앱이 뒤로 가기만 한 때는 그대로 둠)
+     */
     fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
-        val low = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
-        if (low) live.keys.toList().forEach { if (live[it]?.web !== a.web) drop(it) }
+        val all = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        @Suppress("DEPRECATION")
+        val some = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (!all && !some) return
+        live.entries.filter { it.value.web !== a.web }.sortedByDescending { it.value.usedAt }
+            .map { it.key }.drop(if (all) 0 else 1).forEach { drop(it) }
     }
 
     fun destroyAll() {
