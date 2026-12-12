@@ -179,11 +179,13 @@ class VideoLayer(
     private var webView: android.view.View? = null
     private var nativeView: android.view.View? = null
 
-    /** 웹이 전체화면으로 넘긴 화면(맨 아래 층) */
-    fun setWeb(v: android.view.View) {
+    /** 웹이 전체화면으로 넘긴 화면(맨 아래 층). null = 사이트가 전체화면을 닫아 웹 화면이 빠짐 */
+    fun setWeb(v: android.view.View?) {
         webView?.let { removeView(it) }
         webView = v
+        if (v == null) return
         addView(v, 0, LayoutParams(-1, -1))
+        if (nativeView != null && player != null) v.visibility = INVISIBLE // 앱 플레이어 재생 중이면 가린 채로
     }
 
     /** 앱 플레이어 화면(웹 화면 바로 위 층). null이면 걷어냄 */

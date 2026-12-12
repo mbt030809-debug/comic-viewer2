@@ -418,6 +418,7 @@ object Sheets {
                 prefs.videoSeekSec = speeds[(i + 1) % speeds.size]
                 speedChip.text = "${prefs.videoSeekSec}초"
             }!!
+            sw("진단 표시", prefs.videoDiag) { prefs.videoDiag = it }
         }
 
         // 4. 도구 · 버튼 (광고 제거 + 플로팅 버튼)

@@ -25,7 +25,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
  * 짧게 버퍼링해 바로 시작하고 뒤로 60초까지 쌓아 끊김을 줄인다. [maxH]>0이면 그 높이 이하 화질을 고른다.
  * [kind]: hls / dash / file(그 외는 주소 확장자로 판단). 요청마다 그 주소의 쿠키를 붙이고,
  * 이미지 등으로 위장한 TS 조각은 앞의 가짜 데이터를 건너뛴다.
- * 실패하면 [onFail]로 알린다.
+ * 재생된 뒤 오류는 같은 자리에서 한 번만 다시 하고([onRetry]), 그 밖은 [onFail]로 알린다.
  */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class NativePlayer(
@@ -37,6 +37,7 @@ class NativePlayer(
     startMs: Long,
     maxH: Int,
     private var fit: Int,
+    private val onRetry: (String) -> Unit = {},
     private val onFail: (String) -> Unit
 ) {
     /** 검은 바탕 전체 크기 화면(영상은 가운데). 아래 웹 화면을 완전히 덮고 탭이 웹으로 새지 않게 한다 */
@@ -44,7 +45,7 @@ class NativePlayer(
     private val surface = SurfaceView(ctx) // TextureView보다 프레임 손실·전력 소모가 적음
     val player: ExoPlayer
     private var vw = 0; private var vh = 0
-    private var played = false; private var retries = 0; private var released = false
+    private var played = false; private var retryAt = 0L
 
     init {
         val props = HashMap(headers.filterKeys {
@@ -79,17 +80,19 @@ class NativePlayer(
         player.setVideoSurfaceView(surface)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                // 재생이 된 뒤 네트워크가 잠깐 끊긴 것은 같은 주소로 그 자리부터 다시(최대 3번, 1·2·3초 뒤). 그 밖은 다음 후보로
-                val net = error.errorCode in 2000..2999 || error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                if (!(played && net && retries < 3)) { onFail(error.errorCodeName); return }
-                retries++
-                view.postDelayed({
-                    if (released) return@postDelayed
-                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.seekToDefaultPosition()
-                    player.prepare()
-                }, retries * 1000L)
+                // 재생된 뒤 끊김(네트워크·라이브 창 밖·디코더)은 같은 자리에서 바로 한 번만 다시.
+                // 30초 안에 또 나면(같은 조각이 계속 실패 등) 되풀이하지 않고 알림 → 웹 영상이 그 위치부터 이어 감.
+                // 예전엔 재생될 때마다 횟수를 0으로 되돌려 멈춤·다시 받기가 끝없이 반복될 수 있었다
+                val c = error.errorCode
+                val transient = c in 2000..2999 || c in 4000..4999 || c == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                val now = android.os.SystemClock.uptimeMillis()
+                if (!played || !transient || (retryAt > 0 && now - retryAt < 30_000)) { onFail(error.errorCodeName); return }
+                retryAt = now
+                onRetry(error.errorCodeName)
+                if (c == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.seekToDefaultPosition()
+                player.prepare() // 오류 뒤에도 위치는 남아 있어 그 자리부터 다시 받는다
             }
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { played = true; retries = 0 } }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) played = true }
             override fun onIsPlayingChanged(isPlaying: Boolean) { view.keepScreenOn = isPlaying } // 재생 중 화면 꺼짐 방지
             override fun onVideoSizeChanged(s: VideoSize) {
                 vw = (s.width * s.pixelWidthHeightRatio).toInt(); vh = s.height; layout()
@@ -124,7 +127,7 @@ class NativePlayer(
         surface.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
     }
 
-    fun release() { released = true; player.release() }
+    fun release() { player.release() }
 }
 
 /**

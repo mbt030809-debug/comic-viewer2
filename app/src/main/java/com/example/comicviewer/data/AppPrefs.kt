@@ -126,6 +126,11 @@ class AppPrefs(context: Context) {
         get() = raw.getBoolean("videoApp", true)
         set(v) = raw.edit().putBoolean("videoApp", v).apply()
 
+    /** 전체화면 영상 진단 표시: 재시도·웹 전환·사이트 닫음 같은 경로를 화면 구석에 1초 표시 */
+    var videoDiag: Boolean
+        get() = raw.getBoolean("videoDiag", true)
+        set(v) = raw.edit().putBoolean("videoDiag", v).apply()
+
     /** 앱 플레이어 화질 상한(세로 픽셀, 0=자동) */
     var videoMaxH: Int
         get() = raw.getInt("videoMaxH", 0)
