@@ -66,6 +66,9 @@ class VideoController(
         val re = reentering
         if (!reentering) { prevOrientation = act.requestedOrientation; retried = false }
         reentering = false
+        // 방향·시스템 바를 먼저 최종 상태로(이후 크기가 바뀌는 일 없게). 화면은 크기가 자리 잡은 뒤에 보인다
+        act.requestedOrientation = orientation()
+        onBars(true)
         view.setBackgroundColor(android.graphics.Color.BLACK)
         (view.parent as? ViewGroup)?.removeView(view)
         val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
@@ -76,16 +79,33 @@ class VideoController(
         l.onHold = { exit() }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
-        // 화면 돌리기·시스템 바 숨기기는 화면 전체를 다시 배치하므로 커지는 애니메이션이 끝난 뒤에
-        val settle = {
-            if (layer === l) { act.requestedOrientation = orientation(); shownAt = SystemClock.uptimeMillis(); onBars(true) }
-        }
-        if (re) settle() else grow(l, settle)
-        for (t in longArrayOf(400, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
+        if (!re) { l.alpha = 0f; whenSettled(l) { grow(l) } }
+        // 화면 맞춤은 보이기 전에 적용(보인 뒤 비율이 바뀌지 않게). 뒤의 것은 사이트가 되돌린 경우용(같은 값이면 변화 없음)
+        for (t in longArrayOf(0, 100, 300, 1200, 2500)) h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.videoFit(prefs.videoFit), null) }, t)
         h.postDelayed({ if (layer === l && native == null) web.evaluateJavascript(VideoScripts.VIDEO_PLAY, null) }, 250)
         // 전체화면이 된 프레임의 세션 알림을 기다렸다가 시작(이미 왔으면 바로). 알림이 없으면 메인 프레임에서 직접 읽음
-        // 앱 플레이어 만들기도 무거우니 애니메이션(220ms) 뒤에
-        h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, if (freshInfo() != null) 240 else 800)
+        // 앱 플레이어는 웹 화면 아래에서 준비되므로 화면이 자리 잡는 동안 미리 시작
+        if (freshInfo() != null) startNative(l)
+        else h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, 800)
+    }
+
+    /** 층 크기가 최종(원하는 방향, 시스템 바 숨김 반영)으로 자리 잡으면 [go]. 크기 변화가 100ms 멈출 때, 최대 0.9초 */
+    private fun whenSettled(l: VideoLayer, go: () -> Unit) {
+        val start = SystemClock.uptimeMillis()
+        val o = orientation()
+        val land = o == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val port = o == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        var done = false
+        lateinit var tick: Runnable
+        val lis = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> h.removeCallbacks(tick); h.postDelayed(tick, 100) }
+        tick = Runnable {
+            if (done || layer !== l) return@Runnable
+            val ok = l.width > 0 && (!land || l.width > l.height) && (!port || l.height > l.width)
+            if (!ok && SystemClock.uptimeMillis() - start < 900) { h.postDelayed(tick, 100); return@Runnable }
+            done = true; l.removeOnLayoutChangeListener(lis); go()
+        }
+        l.addOnLayoutChangeListener(lis)
+        h.postDelayed(tick, 150)
     }
 
     // 이번 전체화면 세션 정보: 전체화면이 된 프레임(iframe 포함)이 알림. 닫을 때 버림
@@ -97,7 +117,7 @@ class VideoController(
     /** 전체화면이 된 프레임이 알린 세션(대상 영상의 주소·위치·목록·길이) */
     fun onSession(json: String) {
         info = runCatching { JSONObject(json) }.getOrNull(); infoAt = SystemClock.uptimeMillis()
-        layer?.let { l -> if (startedFor !== l) h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, if (growing) 240 else 0) }
+        layer?.let { l -> if (startedFor !== l) startNative(l) }
     }
 
     /**
@@ -110,9 +130,8 @@ class VideoController(
     private var fingerDown = false; private var upAt = 0L
     private var swallow = false   // 꾹 눌러 연 뒤 손가락을 뗄 때까지 웹으로 안 보냄
     private var synth = false     // 앱이 보내는 합성 터치 중
-    private var growing = false
     private var cover: View? = null
-    private var openX = -1f; private var openY = -1f; private var openAt = 0L
+    private var openX = -1f; private var openY = -1f; private var openAt = 0L; private var openLand = false
 
     /** 웹 화면 터치(Bars의 터치 리스너가 넘김). true면 이 터치는 웹으로 보내지 않음 */
     fun onWebTouch(e: MotionEvent): Boolean {
@@ -147,31 +166,33 @@ class VideoController(
     private fun markOpen() {
         val loc = IntArray(2); web.getLocationOnScreen(loc)
         openX = loc[0] + downX; openY = loc[1] + downY; openAt = SystemClock.uptimeMillis()
+        val dv = act.window.decorView; openLand = dv.width > dv.height
     }
 
     /**
      * 전체화면이 꾹 누른 자리(없으면 가운데)에서 커지는 애니메이션.
      * 웹 화면·영상이 든 층을 직접 키우면 매 프레임 다시 그려 끊기므로, 검은 판만 키우고 층은 끝난 뒤 보인다
      */
-    private fun grow(l: VideoLayer, done: () -> Unit) {
-        val fromHold = SystemClock.uptimeMillis() - openAt < 2000
-        openAt = 0L
-        val decor = act.window.decorView as ViewGroup // decorView 전체(0,0)를 덮으므로 화면 좌표 = 판 좌표
+    private fun grow(l: VideoLayer) {
+        val decor = act.window.decorView as ViewGroup
+        // 화면이 돌아갔으면 누른 자리 좌표가 맞지 않으므로 가운데에서
+        val fromHold = SystemClock.uptimeMillis() - openAt < 3000 && (decor.width > decor.height) == openLand
+        openAt = 0L // decorView 전체(0,0)를 덮으므로 화면 좌표 = 판 좌표
         val c = View(act).apply { setBackgroundColor(android.graphics.Color.BLACK) }
         decor.addView(c, ViewGroup.LayoutParams(-1, -1))
-        cover = c; growing = true
+        cover = c
         l.alpha = 0f
         c.pivotX = if (fromHold) openX else decor.width / 2f
         c.pivotY = if (fromHold) openY else decor.height / 2f
         c.scaleX = 0.3f; c.scaleY = 0.3f; c.alpha = 0.6f
         c.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withEndAction { dropCover(); l.alpha = 1f; done() }.start()
+            .withEndAction { dropCover(); l.alpha = 1f }.start()
     }
 
     private fun dropCover() {
         cover?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }
-        cover = null; growing = false
+        cover = null
     }
 
     private fun tapAt(x: Float, y: Float) {
@@ -312,7 +333,7 @@ class VideoController(
         }
         p.player.volume = 1f
         p.player.playWhenReady = true
-        l.showNative()
+        p.view.post { if (native === p && layer === l) l.showNative() } // 영상 크기 배치가 끝난 다음 프레임에 보이기
         l.setPlayer(p.player)
         l.onTap = { native?.toggle() }
         l.removeQuality()
