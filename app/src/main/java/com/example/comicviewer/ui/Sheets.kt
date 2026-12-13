@@ -257,7 +257,7 @@ object Sheets {
             return outer
         }
 
-        fun sw(t: String, v: Boolean, f: (Boolean) -> Unit) {
+        fun sw(t: String, v: Boolean, f: (Boolean) -> Unit): Switch {
             val s = Switch(activity).apply {
                 setThumbDrawable(activity.getDrawable(R.drawable.switch_thumb))
                 setTrackDrawable(activity.getDrawable(R.drawable.switch_track))
@@ -271,6 +271,7 @@ object Sheets {
             row.addView(TextView(activity).apply { text = t; textSize = 14.5f; setTextColor(activity.col(R.color.txt)) }, LinearLayout.LayoutParams(0, wrap, 1f))
             row.addView(s, LinearLayout.LayoutParams(wrap, wrap))
             cur.addView(row, LinearLayout.LayoutParams(match, wrap))
+            return s
         }
 
         fun bar(t: String, min: Int, max: Int, v: Int, fmt: (Int) -> String, f: (Int) -> Unit) {
@@ -428,6 +429,37 @@ object Sheets {
             bar("플로팅 버튼 크기", 32, 96, prefs.btnSize, { "${it}dp" }) { prefs.btnSize = it; cb.onBtnSizeChanged() }
             bar("플로팅 버튼 투명도", 20, 100, prefs.btnAlpha, { "$it%" }) { prefs.btnAlpha = it; cb.onBtnAlphaChanged() }
             actionRow("버튼 위치 초기화") { cb.onResetBtns() }
+        }
+
+        // [테스트 자동넘김] 5. 테스트: 사람처럼 자동넘김 A·B·C (안 쓰면 이 블록째 삭제)
+        (activity as? com.example.comicviewer.MainActivity)?.reader?.let { r ->
+            val hu = r.human
+            group("테스트", R.drawable.ic_scroll_down) {
+                lateinit var common: LinearLayout
+                val sws = ArrayList<Switch>()
+                listOf("A 내용 맞춤 흐름", "B 읽고 튕기기", "C 섞기").forEachIndexed { i, n ->
+                    sws += sw("자동넘김 $n", hu.mode == i + 1) { c ->
+                        if (c) { hu.mode = i + 1; sws.forEachIndexed { j, s -> if (j != i && s.isChecked) s.isChecked = false } }
+                        else if (hu.mode == i + 1) hu.mode = 0
+                        common.visibility = if (hu.mode != 0) View.VISIBLE else View.GONE
+                        if (r.auto) r.applyAuto(false)
+                    }
+                }
+                common = sub(hu.mode != 0) {
+                    sw("다음 그림 로딩 기다리기", hu.waitLoad) { hu.waitLoad = it }
+                    sw("손 대면 잠깐 멈춤 (떼고 2초 뒤 이어서)", hu.touchPause) { hu.touchPause = it }
+                    bar("글 꽉 찬 화면 읽는 시간", 10, 150, hu.readTenths, { String.format(Locale.US, "%.1f초", it / 10f) }) { hu.readTenths = it }
+                    sw("내 넘김 간격으로 읽는 시간 맞추기", hu.learn) { hu.learn = it }
+                    lateinit var chip: TextView
+                    chip = actionRow("보정값 지우기", if (hu.learned > 0f) String.format(Locale.US, "%.1f초", hu.learned) else "없음") {
+                        hu.learned = 0f; chip.text = "없음"
+                    }!!
+                    cur.addView(TextView(activity).apply {
+                        text = "흐르는 속도 기준은 스크롤 · 이동의 자동 스크롤 속도예요. 두쪽 보기에서는 기존 방식으로 넘겨요."
+                        textSize = 12.5f; setTextColor(activity.col(R.color.txt2)); setPadding(activity.dp(4), activity.dp(6), activity.dp(4), activity.dp(4))
+                    })
+                }
+            }
         }
 
         box.isFocusableInTouchMode = true; box.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS; box.requestFocus()

@@ -66,6 +66,22 @@ class BandAnalyzer {
         }
     }
 
+    // [테스트 자동넘김] 이미지 행 묶음별 내용 양(reader/HumanAuto.profile)
+    private val dens = ConcurrentHashMap<String, FloatArray>()
+    fun density(url: String): FloatArray? = dens[url]
+    fun enqueueDensity(url: String, referer: String) {
+        val k = "dens|$url"
+        if (dens.containsKey(url) || failures[k]?.let { it[0] >= 3 || System.currentTimeMillis() - it[1] < 30_000 } == true) return
+        if (pool.isShutdown || !pending.add(k)) return
+        try {
+            pool.execute {
+                try { dens[url] = com.example.comicviewer.reader.HumanAuto.profile(bitmapFor(url, referer)); failures.remove(k) }
+                catch (_: Throwable) { val f = failures.getOrPut(k) { longArrayOf(0, 0) }; f[0]++; f[1] = System.currentTimeMillis() }
+                finally { pending.remove(k) }
+            }
+        } catch (_: RejectedExecutionException) { pending.remove(k) }
+    }
+
     /** 결과만 비움(내려받은 비트맵은 유지) */
     fun clear() { cache.clear(); failures.clear() }
 

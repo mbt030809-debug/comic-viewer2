@@ -28,6 +28,8 @@ class Scroller(private val a: MainActivity) {
 
     var auto = false
 
+    val human = HumanAuto(a) // [테스트 자동넘김]
+
     var resumeAuto = false
 
     val clearResume = Runnable { resumeAuto = false }
@@ -208,6 +210,7 @@ class Scroller(private val a: MainActivity) {
     val rescan = Runnable { a.analyzer.clear(); scheduleAnalysis() }
 
     fun pageScroll(dir: Int, onDecided: ((Float, Int) -> Unit)? = null) {
+        if (!auto && dir > 0) human.onManualPage() // [테스트 자동넘김]
         val finalFull = if (a.buttons.editMode) a.bars.full else dir > 0
         val finalH = a.bars.visibleH(finalFull)
         a.bars.showFull(dir > 0)
@@ -294,7 +297,7 @@ class Scroller(private val a: MainActivity) {
 
     val pageAutoRun = object : Runnable {
         override fun run() {
-            if (!auto) return
+            if (!auto || human.running) return // [테스트 자동넘김]
             if (atBottom()) {
                 applyAuto(false)
                 if (a.prefs.autoNext) { armResume(); goNext() }
@@ -319,11 +322,13 @@ class Scroller(private val a: MainActivity) {
         applyCalm()
         if (v) {
             pageAnim?.cancel()
-            if (a.prefs.autoPageMode) a.pageHandler.post(pageAutoRun)
+            if (human.on) human.start() // [테스트 자동넘김]
+            else if (a.prefs.autoPageMode) a.pageHandler.post(pageAutoRun)
             else { frame.last = 0L; frame.acc = 0f; frame.t0 = 0L; Choreographer.getInstance().postFrameCallback(frame) }
         } else {
             Choreographer.getInstance().removeFrameCallback(frame)
             a.pageHandler.removeCallbacks(pageAutoRun)
+            human.stop() // [테스트 자동넘김]
         }
     }
 }
