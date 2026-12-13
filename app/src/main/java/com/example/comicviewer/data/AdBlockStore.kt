@@ -33,6 +33,7 @@ class AdBlockStore(private val prefs: SharedPreferences) {
                 val u = arr.optString(i, "")
                 if (u.isNotEmpty()) set.add(key(u))
             }
+            if (set == (byHost[host] ?: emptySet<String>())) return // 바뀐 게 없으면 저장 안 함(페이지마다 불림)
             if (set.isEmpty()) byHost.remove(host) else byHost[host] = set
             rebuildAll()
             save()
