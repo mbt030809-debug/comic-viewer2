@@ -18,7 +18,7 @@ import kotlin.random.Random
  * A 내용 맞춤 흐름: 멈추지 않고, 글·그림 많은 곳은 느리게, 여백은 빠르게.
  * B 읽고 튕기기: 화면 내용 양만큼 머문 뒤 컷 경계까지 손 플링처럼 넘김.
  * C 섞기: 여백은 빨리 통과, 화면보다 긴 그림은 A처럼 흐름, 나머지는 B.
- * 공통: 다음 그림 로딩 대기, 손 대면 잠깐 멈춤(떼고 2초 뒤 이어서), 직접 넘긴 간격으로 읽는 시간 보정.
+ * 공통: 다음 그림 로딩 대기, 손 대면 잠깐 멈춤(떼고 1초 뒤 이어서), 직접 넘긴 간격으로 읽는 시간 보정.
  * 내용 양 = 이미지 행 묶음별 복잡도(흑백 대비가 큰 글자·선 + 윤곽 정도) 추정. 글자 인식은 아님.
  */
 class HumanAuto(private val a: MainActivity) {
@@ -37,14 +37,14 @@ class HumanAuto(private val a: MainActivity) {
     var learn: Boolean
         get() = raw.getBoolean("humanLearn", true)
         set(v) = raw.edit().putBoolean("humanLearn", v).apply()
-    /** 글이 꽉 찬 화면 한 장 읽는 시간(0.1초 단위) */
+    /** 보통 화면 한 장 머무는 시간(0.1초 단위). 빈 화면 0.4배, 꽉 찬 화면 2.1배. A·C 흐름 속도도 이 값 기준 */
     var readTenths: Int
-        get() = raw.getInt("humanRead", 40)
-        set(v) = raw.edit().putInt("humanRead", v).apply()
-    /** 직접 넘긴 간격으로 보정한 값(초), 0이면 아직 없음 */
+        get() = raw.getInt("humanRead2", 10)
+        set(v) = raw.edit().putInt("humanRead2", v).apply()
+    /** 직접 넘긴 간격으로 보정한 보통 화면 시간(초), 0이면 아직 없음 */
     var learned: Float
-        get() = raw.getFloat("humanLearned", 0f)
-        set(v) = raw.edit().putFloat("humanLearned", v).apply()
+        get() = raw.getFloat("humanLearned2", 0f)
+        set(v) = raw.edit().putFloat("humanLearned2", v).apply()
 
     val on get() = mode != 0 && !a.prefs.two
     var running = false
@@ -80,7 +80,7 @@ class HumanAuto(private val a: MainActivity) {
     fun touchUp() {
         if (!running || !paused) return
         h.removeCallbacksAndMessages(null)
-        h.postDelayed({ if (running && paused) { paused = false; gen++; go() } }, 2000)
+        h.postDelayed({ if (running && paused) { paused = false; gen++; go() } }, 1000)
     }
 
     // ---- 화면 정보 ----
@@ -131,13 +131,16 @@ class HumanAuto(private val a: MainActivity) {
 
     private fun bands() = parsed?.let { SnapEngine.bandsOf(it, a.analyzer, a.prefs) } ?: emptyList()
 
-    private fun secPerUnit() = if (learn && learned > 0f) learned else readTenths / 10f
+    private fun baseSec() = if (learn && learned > 0f) learned else readTenths / 10f
+
+    /** 화면 내용 배율: 빈 0.4 · 보통(0.35) 1.0 · 꽉 참 2.1 */
+    private fun load(d: Float) = 0.4f + d * 1.7f
 
     private fun readTime(c: Float, vh: Float) =
-        ((0.5f + dens(c, c + vh) * secPerUnit()) * (0.88f + Random.nextFloat() * 0.24f)).coerceAtMost(15f)
+        (baseSec() * load(dens(c, c + vh)) * (0.88f + Random.nextFloat() * 0.24f)).coerceAtMost(15f)
 
-    /** 흐름 속도 배율: 보통(0.35)=1배, 여백 최대 4배, 꽉 참 약 0.4배 */
-    private fun speedOf(d: Float) = a.prefs.autoSpeed * (0.45f / (0.1f + d)).coerceIn(0.35f, 4f)
+    /** 흐름 속도(px/s): 보통 내용이면 화면 85%를 (기준시간 + 0.3초)에 지나감(B와 같은 빠르기). 여백 최대 4배, 꽉 참 약 0.4배 */
+    private fun speedOf(d: Float) = 0.85f * a.bars.visibleH(true) / (baseSec() + 0.3f) * (0.45f / (0.1f + d)).coerceIn(0.35f, 4f)
 
     private fun loaded(lo: Float, hi: Float, cb: (Boolean) -> Unit) {
         if (!waitLoad) { cb(true); return }
@@ -192,7 +195,7 @@ class HumanAuto(private val a: MainActivity) {
                 if (g != gen || !running || paused) return@loaded
                 if (!ok && waited < 5000) { later(0.3f, g) { moveTo(target, g, fast, waited + 300) }; return@loaded }
                 val distCss = t - c
-                val ms = if (fast) (200 + 0.25f * distCss).coerceIn(250f, 700f) else (260 + 0.5f * distCss).coerceIn(300f, 900f)
+                val ms = if (fast) (150 + 0.15f * distCss).coerceIn(180f, 400f) else (180 + 0.3f * distCss).coerceIn(220f, 550f)
                 fling(((t - c) * a.density).toInt(), ms.toLong(), g)
             }
         }
@@ -231,7 +234,7 @@ class HumanAuto(private val a: MainActivity) {
             if (!flowing) return
             if (last != 0L) {
                 val dt = (t - last) / 1e9f
-                v += (target - v) * minOf(1f, dt / 0.7f)
+                v += (target - v) * minOf(1f, dt / 0.4f)
                 acc += v * dt
                 val d = acc.toInt()
                 if (d != 0) { a.web.scrollBy(0, d); acc -= d }
@@ -259,7 +262,7 @@ class HumanAuto(private val a: MainActivity) {
 
     private fun startFlow(endPx: Int) {
         stopFlow()
-        flowing = true; flowEnd = endPx; target = a.prefs.autoSpeed.toFloat()
+        flowing = true; flowEnd = endPx; target = speedOf(0.35f)
         frame.last = 0L; frame.acc = 0f; frame.v = 0f
         Choreographer.getInstance().postFrameCallback(frame)
         h.post(tune)
@@ -285,7 +288,7 @@ class HumanAuto(private val a: MainActivity) {
         val use = {
             val u = dens(c, c + vh)
             if (u >= 0.15f) {
-                val s = ((el - 0.5f) / u).coerceIn(0.5f, 20f)
+                val s = ((el - 0.3f) / load(u)).coerceIn(0.2f, 10f)
                 learned = if (learned <= 0f) s else learned * 0.8f + s * 0.2f
             }
         }
