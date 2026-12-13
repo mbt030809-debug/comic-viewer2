@@ -23,6 +23,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.comicviewer.MainActivity
 import com.example.comicviewer.R
+import com.example.comicviewer.data.AdHosts
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.BypassProxy
 import com.example.comicviewer.domain.WebScripts
@@ -65,6 +66,9 @@ class Browser(private val a: MainActivity) {
 
     var adBlockMode = false
 
+    /** 광고 숨김·차단 규칙을 문서 시작 시점에 적용하는 스크립트(한 번만 만든다) */
+    private val adStart by lazy { WebScripts.adStartScript(AdHosts.CSS) }
+
     /**
      * 웹 화면 하나를 설정한다. 탭마다 따로 부르며, 콜백은 자기 탭([tabId])에만 쓰고
      * 화면에 보이는 웹([MainActivity.web])일 때만 주소창·읽기·영상 등 화면 기능을 건드린다.
@@ -84,7 +88,10 @@ class Browser(private val a: MainActivity) {
         }
         if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+        {
             WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
+            WebViewCompat.addDocumentStartJavaScript(w, adStart, setOf("*"))              // 광고: 첫 그리기 전에 숨김·차단
+        }
         w.addJavascriptInterface(object {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
@@ -122,7 +129,7 @@ class Browser(private val a: MainActivity) {
                 if (shown()) a.urlBar.showLoad(p)
                 if (p >= 20 && !earlyAdInjected) {
                     earlyAdInjected = true
-                    v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                    v.evaluateJavascript(adStart, null) // 문서 시작 스크립트 미지원 기기용(지원 기기는 이미 실행돼 그냥 넘어감)
                     v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 }
             }
@@ -137,7 +144,8 @@ class Browser(private val a: MainActivity) {
         }
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
-                if (!r.isForMainFrame && a.adStore.isBlocked(r.url?.toString())) {
+                // 내장 광고 서버 목록 + 이 사이트에서 지운 광고 주소: 보내지 않고 빈 응답(받는 시간·깜빡임 없음)
+                if (!r.isForMainFrame && (AdHosts.isAd(r.url?.host) || a.adStore.isBlocked(r.url?.toString()))) {
                     return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 // 요청 헤더(Referer·Origin·토큰 등)를 기억해 두고 앱 플레이어가 같은 헤더로 받게 한다
@@ -146,7 +154,7 @@ class Browser(private val a: MainActivity) {
             }
             override fun onPageCommitVisible(v: WebView, u: String) {
                 earlyAdInjected = true
-                v.evaluateJavascript(WebScripts.EARLY_AD_SCRIPT, null)
+                v.evaluateJavascript(adStart, null) // 문서 시작 스크립트 미지원 기기용(지원 기기는 이미 실행돼 그냥 넘어감)
                 v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)

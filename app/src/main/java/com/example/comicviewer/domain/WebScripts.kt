@@ -40,35 +40,49 @@ tick();
     const val HAS_AD_RULES = """(function(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');
 return !!((r.urls&&r.urls.length)||(r.idx&&r.idx.length)||(r.sels&&r.sels.length))}catch(e){return false}})()"""
 
-    /** 페이지가 그려지기 시작하는 시점에 즉시 실행: CSS 선택자 선제 숨김 + 차단 URL 동기화 */
-    const val EARLY_AD_SCRIPT = """(function(){
-try{
- var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');
- var sels=r.sels||[],urls=r.urls||[];
- if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(urls));
- if(sels.length){
-  var st=document.getElementById('cv-ad-css');
-  if(!st){st=document.createElement('style');st.id='cv-ad-css';(document.head||document.documentElement).appendChild(st);}
-  var css=sels.map(function(s){return s+'{display:none!important}'}).join('');
-  if(st.textContent!==css)st.textContent=css;
- }
-}catch(e){}
-})()"""
+    /** 사이트 규칙(r)을 CSS로: 요소 선택자 + 막은 광고 이미지 주소(절대·프로토콜 생략·같은 사이트 경로 세 가지 표기) */
+    private const val AD_CSS_FN = """function cvAdCss(r){var c='',h=location.protocol+'//'+location.host;
+ function q(x){return 'img[src^="'+x.replace(/["\\]/g,'\\$&')+'"]{display:none!important}'}
+ (r.sels||[]).forEach(function(s){c+=s+'{display:none!important}'});
+ (r.urls||[]).concat(r.au||[]).forEach(function(u){if(!u||u.indexOf('http')!=0)return;
+  c+=q(u)+q(u.replace(/^https?:/,''));if(u.indexOf(h+'/')==0)c+=q(u.substring(h.length))});
+ return c}"""
+
+    /**
+     * 문서 시작 스크립트(사이트 스크립트·첫 그리기보다 먼저): 내장 광고 서버 자리 숨김(모든 프레임),
+     * 이 사이트 규칙의 숨김 CSS·막을 주소 동기화(최상위 프레임), 위치 규칙·막은 이미지가 있으면 규칙 스크립트도 바로 시작.
+     */
+    fun adStartScript(genericCss: String): String = AD_START
+        .replace("__GEN__", org.json.JSONObject.quote(genericCss))
+        .replace("__MAIN__", buildMainScript(false, false, 0))
+
+    private const val AD_START = """(function(){if(window.__cvAdStart)return;window.__cvAdStart=1;
+$AD_CSS_FN
+function put(id,css){var d=document.documentElement;if(!css||!d||document.getElementById(id))return;
+ var st=document.createElement('style');st.id=id;st.textContent=css;(document.head||d).appendChild(st)}
+try{put('cv-ad-gen',__GEN__);
+ if(window.top!==window)return;
+ var r=JSON.parse(localStorage.getItem('cv_ex')||'{}'),all=(r.urls||[]).concat(r.au||[]);
+ if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(all));
+ put('cv-ad-css',cvAdCss(r));
+ if((r.idx&&r.idx.length)||all.length){__MAIN__}
+}catch(e){}})()"""
 
     private const val SCRIPT = """(function(){
 var o=window.__cvOpts=window.__cvOpts||{};o.two=__TWO__;o.rtl=__RTL__;o.gap=__GAP__;
 if(window.__cvTimer){window.__cvTick();return}
 var bx=null,anchor=null,anchorTaken=0,anchorDone=0,anchorTries=0,cnt=0,root=null,strips=[],spacer=null,bar=null;
 function key(u){return (u||'').split('?')[0]}
-function rules(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];return r}catch(e){return {urls:[],idx:[],sels:[]}}}
+$AD_CSS_FN
+function rules(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];r.au=r.au||[];return r}catch(e){return {urls:[],idx:[],sels:[],au:[]}}}
 function applyCss(r){try{
- var sels=(r&&r.sels)||[],st=document.getElementById('cv-ad-css');
- if(!sels.length){if(st)st.remove();return}
+ var css=cvAdCss(r||{}),st=document.getElementById('cv-ad-css');
+ if(!css){if(st)st.remove();return}
  if(!st){st=document.createElement('style');st.id='cv-ad-css';(document.head||document.documentElement).appendChild(st);}
- var css=sels.map(function(s){return s+'{display:none!important}'}).join('');
  if(st.textContent!==css)st.textContent=css;
 }catch(e){}}
-function syncUrls(r){try{if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify((r&&r.urls)||[]))}catch(e){}}
+function syncUrls(r){try{if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(((r&&r.urls)||[]).concat((r&&r.au)||[])))}catch(e){}}
+function blk(r,i){var k=key(i.currentSrc||i.src);return !!k&&(r.urls.indexOf(k)>=0||r.au.indexOf(k)>=0)}
 function saveRules(r){try{localStorage.setItem('cv_ex',JSON.stringify(r))}catch(e){}applyCss(r);syncUrls(r)}
 function big(i){var src=i.currentSrc||i.src;
  if(i.__cvb!==undefined&&i.__cvbs===src)return i.__cvb;
@@ -147,15 +161,21 @@ function tick0(){
   else if(o.two&&i.loading=='lazy')i.loading='eager';
  });
  var r=rules();applyCss(r);
- if(!o.two){imgs.forEach(function(i){if(r.urls.indexOf(key(i.currentSrc||i.src))>=0&&!i.__cvhid){collapse(i);i.__cvhid=1}});
+ if(!o.two){imgs.forEach(function(i){if(blk(r,i)&&!i.__cvhid){collapse(i);i.__cvhid=1}});
   r.sels.forEach(function(sl){try{[].forEach.call(document.querySelectorAll(sl),function(e){if(e.style.display!=='none')collapse(e)})}catch(x){}})}
- var bigs=imgs.filter(big).sort(function(a,b){return a.__cvi-b.__cvi});
+ // 위치 규칙으로 지운 광고 이미지(r.au)는 받지 않아 크기를 모르지만, 그 자리를 그대로 차지하는 큰 그림으로 센다(순번 유지)
+ var bigs=imgs.filter(function(i){var k=key(i.currentSrc||i.src);return (!!k&&r.au.indexOf(k)>=0)||big(i)}).sort(function(a,b){return a.__cvi-b.__cvi});
+ var learned=0;
  bigs.forEach(function(i,k){i.__cvk=k;
-  var ex=r.urls.indexOf(key(i.currentSrc||i.src))>=0||r.idx.indexOf(k)>=0;i.__cvx=ex;
+  var src=key(i.currentSrc||i.src);
+  // 위치 규칙에 걸린 광고 이미지 주소를 기억 → 다음부터 요청 자체를 막고 처음부터 숨김(최근 300개)
+  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&src.indexOf('http')==0&&r.au.indexOf(src)<0&&r.urls.indexOf(src)<0){r.au.push(src);if(r.au.length>300)r.au.shift();learned=1}
+  var ex=blk(r,i)||r.idx.indexOf(k)>=0;i.__cvx=ex;
   if(o.two)return;
   if(ex){if(!i.__cvhid){collapse(i);i.__cvhid=1}return}
   if(i.__cvhid){(i.__cvhs||[i]).forEach(function(el){el.style.display=''});i.__cvhid=0}
  });
+ if(learned)saveRules(r);
  if(!o.two)return;
  if(root){var live={};imgs.forEach(function(i){live[i.__cvi]=1});strips.forEach(function(s){[].slice.call(s.children).forEach(function(c){if(!live[c.__cvi])c.remove()})})}
  if(!anchorTaken)takeAnchor(bigs);
@@ -229,9 +249,13 @@ window.__cvEx=function(on){if(bar){bar.remove();bar=null}if(bx){bx.remove();bx=n
   bar.appendChild(btn('이 화',function(){res.textContent=applyBox('url')+'개 제거'},1));
   bar.appendChild(btn('모든 화',function(){res.textContent=applyBox('pos')+'개 제거'},1));
   bar.appendChild(btn('종료',function(){window.__cvEx(false)}));
-  bar.appendChild(btn('초기화',function(){saveRules({urls:[],idx:[],sels:[]});location.reload()}));
+  bar.appendChild(btn('초기화',function(){saveRules({urls:[],idx:[],sels:[],au:[]});location.reload()}));
   bar.appendChild(res);}};
 window.addEventListener('scroll',function(){lastScroll=Date.now();upd(false)},{passive:true});window.addEventListener('resize',function(){upd()});
+var rafPending=0;
+try{document.addEventListener('load',function(e){var t=e.target;
+ if(o.two||rafPending||!t||t.tagName!=='IMG'||t.closest('#cv-root'))return;
+ rafPending=1;requestAnimationFrame(function(){rafPending=0;if(!fs())try{tick0()}catch(x){}})},true)}catch(e){}
 var moPending=0;
 try{
  var r0=rules();applyCss(r0);syncUrls(r0);
