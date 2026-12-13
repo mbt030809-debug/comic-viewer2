@@ -62,7 +62,7 @@ function put(id,css){var d=document.documentElement;if(!css||!d||document.getEle
  var st=document.createElement('style');st.id=id;st.textContent=css;(document.head||d).appendChild(st)}
 try{put('cv-ad-gen',__GEN__);
  if(window.top!==window)return;
- var r=JSON.parse(localStorage.getItem('cv_ex')||'{}'),all=(r.urls||[]).concat(r.au||[]);
+ var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');if(r.av!==2)r.au=[];var all=(r.urls||[]).concat(r.au||[]);
  if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(all));
  put('cv-ad-css',cvAdCss(r));
  if((r.idx&&r.idx.length)||all.length){__MAIN__}
@@ -74,7 +74,7 @@ if(window.__cvTimer){window.__cvTick();return}
 var bx=null,anchor=null,anchorTaken=0,anchorDone=0,anchorTries=0,cnt=0,root=null,strips=[],spacer=null,bar=null;
 function key(u){return (u||'').split('?')[0]}
 $AD_CSS_FN
-function rules(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];r.au=r.au||[];return r}catch(e){return {urls:[],idx:[],sels:[],au:[]}}}
+function rules(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];if(r.av!==2){r.au=[];r.av=2}return r}catch(e){return {urls:[],idx:[],sels:[],au:[],av:2}}}
 function applyCss(r){try{
  var css=cvAdCss(r||{}),st=document.getElementById('cv-ad-css');
  if(!css){if(st)st.remove();return}
@@ -82,6 +82,8 @@ function applyCss(r){try{
  if(st.textContent!==css)st.textContent=css;
 }catch(e){}}
 function syncUrls(r){try{if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(((r&&r.urls)||[]).concat((r&&r.au)||[])))}catch(e){}}
+function settled(imgs,i){if(document.readyState!=='complete')return false;
+ return imgs.every(function(x){return x.__cvi>=i.__cvi||(x.complete&&!(lazySrc(x)&&x.naturalWidth<2))})}
 function blk(r,i){var k=key(i.currentSrc||i.src);return !!k&&(r.urls.indexOf(k)>=0||r.au.indexOf(k)>=0)}
 function saveRules(r){try{localStorage.setItem('cv_ex',JSON.stringify(r))}catch(e){}applyCss(r);syncUrls(r)}
 function big(i){var src=i.currentSrc||i.src;
@@ -116,7 +118,13 @@ function sweep(){swept=1;var st=box('cv-diag','bottom:12px');st.textContent='두
  var y=0,n=0;(function step(){if(userTouched){st.remove();swept=2;tick();return}var H=window.innerHeight;window.scrollTo(0,y);y+=H*0.8;n++;
   if(y<document.documentElement.scrollHeight&&n<30)setTimeout(step,120);
   else setTimeout(function(){if(!userTouched)window.scrollTo(0,0);st.remove();swept=2;tick()},500)})();}
-function collapse(e){e.style.display='none';var hs=[e];e.__cvhs=hs;var p=e.parentElement;
+// 요소는 바로 숨기고, 빈 부모 접기는 문서를 다 읽은 뒤에만(읽는 중엔 뒤 형제가 아직 없어 본문 전체를 접을 수 있음)
+var upLater=[];
+function collapse(e){e.style.display='none';e.__cvhs=[e];
+ if(document.readyState==='loading'){upLater.push(e);return}
+ up(e)}
+try{document.addEventListener('DOMContentLoaded',function(){var l=upLater;upLater=[];l.forEach(function(e){if(e.style.display==='none')up(e)})})}catch(x){}
+function up(e){var hs=e.__cvhs,p=e.parentElement;
  while(p&&p!==document.body&&p!==document.documentElement&&!p.closest('.cv-keep')){
   var vis=[].some.call(p.children,function(c){if(c===e||c.style.display==='none'||getComputedStyle(c).display==='none')return false;
    return c.offsetHeight>0||/^(IMG|IFRAME|CANVAS|VIDEO)$/.test(c.tagName)||!!c.querySelector('img,iframe,canvas,video')});
@@ -168,8 +176,9 @@ function tick0(){
  var learned=0;
  bigs.forEach(function(i,k){i.__cvk=k;
   var src=key(i.currentSrc||i.src);
-  // 위치 규칙에 걸린 광고 이미지 주소를 기억 → 다음부터 요청 자체를 막고 처음부터 숨김(최근 300개)
-  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&src.indexOf('http')==0&&r.au.indexOf(src)<0&&r.urls.indexOf(src)<0){r.au.push(src);if(r.au.length>300)r.au.shift();learned=1}
+  // 위치 규칙에 걸린 광고 이미지 주소를 기억 → 다음부터 요청 자체를 막고 처음부터 숨김(최근 300개).
+  // 물음표 붙은 주소는 안 배움(물음표 앞만 비교하므로 view.php?id=… 같은 본문 그림까지 다 막힘)
+  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&settled(imgs,i)&&src.indexOf('http')==0&&(i.currentSrc||i.src).indexOf('?')<0&&r.au.indexOf(src)<0&&r.urls.indexOf(src)<0){r.au.push(src);if(r.au.length>300)r.au.shift();learned=1}
   var ex=blk(r,i)||r.idx.indexOf(k)>=0;i.__cvx=ex;
   if(o.two)return;
   if(ex){if(!i.__cvhid){collapse(i);i.__cvhid=1}return}
@@ -249,7 +258,7 @@ window.__cvEx=function(on){if(bar){bar.remove();bar=null}if(bx){bx.remove();bx=n
   bar.appendChild(btn('이 화',function(){res.textContent=applyBox('url')+'개 제거'},1));
   bar.appendChild(btn('모든 화',function(){res.textContent=applyBox('pos')+'개 제거'},1));
   bar.appendChild(btn('종료',function(){window.__cvEx(false)}));
-  bar.appendChild(btn('초기화',function(){saveRules({urls:[],idx:[],sels:[],au:[]});location.reload()}));
+  bar.appendChild(btn('초기화',function(){saveRules({urls:[],idx:[],sels:[],au:[],av:2});location.reload()}));
   bar.appendChild(res);}};
 window.addEventListener('scroll',function(){lastScroll=Date.now();upd(false)},{passive:true});window.addEventListener('resize',function(){upd()});
 var rafPending=0;
