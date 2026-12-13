@@ -25,7 +25,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
  * 짧게 버퍼링해 바로 시작하고 뒤로 60초까지 쌓아 끊김을 줄인다. [maxH]>0이면 그 높이 이하 화질을 고른다.
  * [kind]: hls / dash / file(그 외는 주소 확장자로 판단). 요청마다 그 주소의 쿠키를 붙이고,
  * 이미지 등으로 위장한 TS 조각은 앞의 가짜 데이터를 건너뛴다.
- * 재생된 뒤 오류는 같은 자리에서 한 번만 다시 하고([onRetry]), 그 밖은 [onFail]로 알린다.
+ * 재생된 뒤 오류는 같은 자리에서 한 번만 다시 하고, 그 밖은 [onFail]로 알린다.
  */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class NativePlayer(
@@ -37,7 +37,6 @@ class NativePlayer(
     startMs: Long,
     maxH: Int,
     private var fit: Int,
-    private val onRetry: (String) -> Unit = {},
     private val onFail: (String) -> Unit
 ) {
     /** 검은 바탕 전체 크기 화면(영상은 가운데). 아래 웹 화면을 완전히 덮고 탭이 웹으로 새지 않게 한다 */
@@ -88,7 +87,6 @@ class NativePlayer(
                 val now = android.os.SystemClock.uptimeMillis()
                 if (!played || !transient || (retryAt > 0 && now - retryAt < 30_000)) { onFail(error.errorCodeName); return }
                 retryAt = now
-                onRetry(error.errorCodeName)
                 if (c == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.seekToDefaultPosition()
                 player.prepare() // 오류 뒤에도 위치는 남아 있어 그 자리부터 다시 받는다
             }

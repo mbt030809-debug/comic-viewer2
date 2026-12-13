@@ -107,7 +107,7 @@ class VideoController(
         if (useWeb) return
         // 앱 플레이어가 끝내 준비되지 못하면 검은 화면에 갇히지 않게 웹 영상으로
         h.postDelayed({
-            if (layer === l && !revealed) { diag("준비 12초 넘음 → 웹"); webFallback(l, -1.0); Toast.makeText(act, "앱 플레이어 준비가 늦어 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show() }
+            if (layer === l && !revealed) { webFallback(l, -1.0); Toast.makeText(act, "앱 플레이어 준비가 늦어 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show() }
         }, 12000)
         // 전체화면이 된 프레임의 세션 알림을 기다렸다가 시작(이미 왔으면 바로). 알림이 없으면 메인 프레임에서 직접 읽음
         if (freshInfo() != null) startNative(l)
@@ -174,7 +174,6 @@ class VideoController(
      * 세션이 남아 있을 때 먼저 재생시키고 닫는다
      */
     private fun closeToWeb(sec: Double) {
-        diag("웹 전체화면 없음 → 닫고 웹 재생")
         resumeWeb(sec)
         dropNative()
         exit()
@@ -188,28 +187,6 @@ class VideoController(
         l.setWeb(view)
         web.evaluateJavascript(VideoScripts.FRAMES_PAUSE, null)
         web.evaluateJavascript(VideoScripts.VIDEO_PAUSE, null)
-        diag("사이트가 다시 엶 → 뒤에 연결")
-    }
-
-    // 진단 표시: 어떤 경로가 일어났는지 화면 왼쪽 위에 1초(마지막 것 뒤 1초). 설정 > 동영상 > 진단 표시로 끔. 전체화면을 닫아도 남게 따로 둔다
-    private val dh = Handler(Looper.getMainLooper())
-    private var diagView: android.widget.TextView? = null
-    private val diagHide = Runnable { diagView?.let { (it.parent as? ViewGroup)?.removeView(it) }; diagView = null }
-    private fun diag(t: String) {
-        if (!prefs.videoDiag) return
-        val dp = act.resources.displayMetrics.density
-        val v = diagView ?: android.widget.TextView(act).apply {
-            setTextColor(android.graphics.Color.WHITE); textSize = 12f
-            setBackgroundColor(0xB0000000.toInt())
-            setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
-            translationZ = 1000f // 나중에 붙는 전체화면 층보다 위
-        }.also { diagView = it }
-        // 1초 안에 이어 일어난 경로는 줄을 이어 붙여 순서대로 보임(최근 3줄)
-        v.text = if (v.parent == null) t else (v.text.lines() + t).takeLast(3).joinToString("\n")
-        if (v.parent == null) (act.window.decorView as ViewGroup).addView(v, android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP or android.view.Gravity.START).apply {
-            leftMargin = (12 * dp).toInt(); topMargin = (32 * dp).toInt()
-        })
-        dh.removeCallbacks(diagHide); dh.postDelayed(diagHide, 1000)
     }
 
     private fun resumeWeb(sec: Double) {
@@ -250,32 +227,47 @@ class VideoController(
 
     /**
      * 영상 꾹 누르기: 영상이 있는 프레임(iframe 포함)의 수집기가 450ms 누름을 알리면([onHold]) 진동하고 연다.
-     * 손을 뗄 때(touchend) 페이지가 사이트 전체화면을 여는 데 쓰이므로 터치는 끝까지 웹으로 보낸다
+     * 사이트 전체화면은 사용자 동작(touchend)이 있어야 열리므로, 웹 플레이어 모드는 그 순간 앱이 손 뗌을 대신 보낸다([liftNow])
      */
     private val hooked by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) } // 수집기 없으면 합성 탭이 페이지를 눌러 버림
     private var downX = 0f; private var downY = 0f
     private var fingerDown = false; private var upAt = 0L
+    private var downTime = 0L; private var lastX = 0f; private var lastY = 0f
+    private var swallow = false   // 앱이 손 뗌을 대신 보낸 뒤 실제 손가락이 뗄 때까지 웹으로 안 보냄
     private var synth = false     // 앱이 보내는 합성 터치 중
     private var cover: View? = null
     private var openX = -1f; private var openY = -1f; private var openAt = 0L; private var openLand = false
 
-    /** 웹 화면 터치(Bars의 터치 리스너가 넘김): 꾹 누른 자리·손 뗀 때 기록 */
-    fun onWebTouch(e: MotionEvent) {
-        if (synth) return
+    /** 웹 화면 터치(Bars의 터치 리스너가 넘김): 꾹 누른 자리·손 뗀 때 기록. true = 웹으로 보내지 않음 */
+    fun onWebTouch(e: MotionEvent): Boolean {
+        if (synth) return false
+        val eat = swallow
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; fingerDown = true }
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; downTime = e.downTime; fingerDown = true; swallow = false; return false }
+            MotionEvent.ACTION_MOVE -> { lastX = e.x; lastY = e.y }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                fingerDown = false; upAt = SystemClock.uptimeMillis()
-                if (holdPending) checkWebOpened()
+                fingerDown = false; upAt = SystemClock.uptimeMillis(); swallow = false
+                if (holdPending && !eat) checkWebOpened()
             }
         }
+        return eat
+    }
+
+    /** 손가락이 아직 눌린 채로 웹에 손 뗌(touchend)을 보낸다: 페이지가 이 사용자 동작으로 사이트 전체화면을 연다. 실제 손 뗌은 삼킴 */
+    private fun liftNow() {
+        val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, lastX, lastY, 0)
+        synth = true
+        try { web.dispatchTouchEvent(up) } finally { synth = false }
+        up.recycle()
+        swallow = true
+        checkWebOpened()
     }
 
     /**
      * 페이지가 알린 영상 꾹 누름([json] = 그 영상의 주소·위치·목록·길이).
      * 앱 플레이어 모드: 사이트 전체화면을 기다리지 않고 바로 연다(사이트가 클릭을 막거나 전체화면을 허용하지 않아도 열림).
      *   손을 떼면 페이지가 사이트 전체화면도 열고, 열리면 뒤에 붙여 둔다([adoptWeb]: 앱 플레이어가 실패하면 웹 영상으로 이어 갈 자리)
-     * 웹 플레이어 모드: 손을 떼는 순간 페이지가 사이트 전체화면을 연다. 안 열리면 앱 플레이어로 대신 연다([fallbackToApp])
+     * 웹 플레이어 모드: 누른 채로 앱이 손 뗌을 대신 보내([liftNow]) 페이지가 바로 사이트 전체화면을 연다. 안 열리면 앱 플레이어로 대신 연다([fallbackToApp])
      */
     fun onHold(json: String) {
         if (isShowing || !hooked) return
@@ -284,12 +276,10 @@ class VideoController(
         markOpen()
         holdInfo = json
         if (!prefs.videoApp) {
-            diag("꾹 누름 → 손 떼면 웹 전체화면")
             holdPending = true
-            if (!fingerDown) checkWebOpened()
+            if (fingerDown) liftNow() else checkWebOpened()
             return
         }
-        diag("꾹 누름 → 앱이 바로 엶")
         openDirect(json)
     }
 
@@ -300,7 +290,6 @@ class VideoController(
     /** 페이지 알림: swap = 영상 태그가 바뀌어 다시 찾음, gone = 영상이 사라짐, reject = 사이트 전체화면 거절 */
     fun onHoldNote(code: String) {
         when (code) {
-            "swap" -> diag("영상 태그 바뀜 → 다시 찾아 엶")
             "gone" -> fallbackToApp("영상 사라짐")
             "reject" -> fallbackToApp("웹 전체화면 거절")
         }
@@ -312,7 +301,6 @@ class VideoController(
     private fun fallbackToApp(why: String) {
         if (!holdPending || isShowing) return
         holdPending = false
-        diag("$why → 앱 플레이어로")
         openDirect(holdInfo)
     }
 
@@ -394,7 +382,6 @@ class VideoController(
             // 사이트가 자기 전체화면을 닫음(회전 뒤 영상 갈아끼우기 등): 앱 플레이어는 웹 화면과 상관없으니 그대로 두고 웹 화면만 뺀다
             l.setWeb(null); webView = null
             cb?.onCustomViewHidden(); cb = null
-            diag("사이트가 닫음 → 앱 플레이어 유지")
             return true
         }
         if (native == null) web.evaluateJavascript(VideoScripts.TAB_SHOW, null) // 준비 중에 닫으면 멈춰 둔 웹 영상만 풀어 줌(재생은 안 함)
@@ -409,13 +396,11 @@ class VideoController(
         cb?.onCustomViewHidden(); cb = null
         val quickDrop = fromWeb && !retried && SystemClock.uptimeMillis() - shownAt < 1500 && act.requestedOrientation != prevOrientation
         if (quickDrop) {
-            diag("사이트가 닫음 → 다시 열기")
             retried = true; reentering = true
             h.postDelayed({ if (reentering && !isShowing) reopen() }, 180)
             h.postDelayed(restoreRun, 1000)
             return true
         }
-        if (fromWeb) diag("사이트가 닫음 → 종료")
         reentering = false; retried = false
         restoreScreen()
         return true
@@ -452,7 +437,6 @@ class VideoController(
         fun go(s: StreamCatcher.Stream?) {
             if (layer !== l || native != null || pending != null) return
             if (s != null) { play(l, listOf(s), 0, (t * 1000).toLong()); return }
-            diag("영상 주소 없음 → 웹")
             webFallback(l, -1.0)
             if (catcher.drm || src.startsWith("blob:"))
                 Toast.makeText(act, if (catcher.drm) "DRM 보호 영상이라 웹 플레이어로 재생해요" else "이 사이트는 영상 주소를 숨겨서 웹 플레이어로 재생해요", Toast.LENGTH_SHORT).show()
@@ -479,15 +463,13 @@ class VideoController(
     private fun play(l: VideoLayer, cands: List<StreamCatcher.Stream>, i: Int, startMs: Long) {
         val s = cands[i]
         var me: NativePlayer? = null
-        val p = NativePlayer(act, s.url, s.kind, s.headers, web.settings.userAgentString, startMs, prefs.videoMaxH, prefs.videoFit,
-            onRetry = { code -> h.post { if (native === me || pending === me) diag("앱 플레이어 오류 → 같은 자리 재시도 · $code") } }) { code ->
+        val p = NativePlayer(act, s.url, s.kind, s.headers, web.settings.userAgentString, startMs, prefs.videoMaxH, prefs.videoFit) { code ->
             h.post {
                 val cur = native ?: pending ?: return@post
                 if (cur !== me || layer !== l) return@post
                 val wasPending = cur === pending
                 val pos = if (wasPending) startMs else cur.player.currentPosition.let { if (it > 0) it else startMs }
                 if (i + 1 < cands.size) { dropNative(); play(l, cands, i + 1, pos); return@post }
-                diag((if (wasPending) "앱 플레이어 준비 실패" else "앱 플레이어 오류") + " → 웹 영상 이어 재생 · $code")
                 if (wasPending) webFallback(l, if (revealed) pos / 1000.0 else -1.0) // 보이기 전이면 웹 영상은 멈춘 자리 그대로
                 else if (webView == null) closeToWeb(pos / 1000.0)
                 else { useWeb = true; stopNative(resumeWeb = true); l.setAppMode(false) }

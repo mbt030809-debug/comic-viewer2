@@ -198,7 +198,7 @@ class Bars(private val a: MainActivity) {
         var draggingBar = false; var barMoved = false; var barH = 0f
         var vt: VelocityTracker? = null
         w.setOnTouchListener { _, e ->
-            a.video.onWebTouch(e) // 영상 꾹 누르기용 터치 기록
+            if (a.video.onWebTouch(e)) return@setOnTouchListener true // 영상 꾹 누르기: 앱이 손 뗌을 대신 보낸 뒤 남은 터치는 삼킴
             // rawY 기준으로 속도 추적(툴바 이동 중에도 진짜 손가락 플링 속도 보존)
             val rawEv = MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
             when (e.actionMasked) {
