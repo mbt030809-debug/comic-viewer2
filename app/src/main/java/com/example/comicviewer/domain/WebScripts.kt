@@ -65,7 +65,7 @@ try{put('cv-ad-gen',__GEN__);
  var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');if(r.av!==2)r.au=[];var all=(r.urls||[]).concat(r.au||[]);
  if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(all));
  put('cv-ad-css',cvAdCss(r));
- if((r.idx&&r.idx.length)||all.length){__MAIN__}
+ if(r.idx&&r.idx.length){__MAIN__} // 위치 규칙만 그림 크기를 봐야 함. 주소·요소 규칙은 위 CSS·요청 차단으로 충분
 }catch(e){}})()"""
 
     private const val SCRIPT = """(function(){
@@ -82,8 +82,8 @@ function applyCss(r){try{
  if(st.textContent!==css)st.textContent=css;
 }catch(e){}}
 function syncUrls(r){try{if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(((r&&r.urls)||[]).concat((r&&r.au)||[])))}catch(e){}}
-function settled(imgs,i){if(document.readyState!=='complete')return false;
- return imgs.every(function(x){return x.__cvi>=i.__cvi||(x.complete&&!(lazySrc(x)&&x.naturalWidth<2))})}
+function before(imgs,i){return imgs.every(function(x){return x.__cvi>=i.__cvi||(x.complete&&!(lazySrc(x)&&x.naturalWidth<2))})}
+function settled(imgs,i){return document.readyState==='complete'&&before(imgs,i)}
 function blk(r,i){var k=key(i.currentSrc||i.src);return !!k&&(r.urls.indexOf(k)>=0||r.au.indexOf(k)>=0)}
 function saveRules(r){try{localStorage.setItem('cv_ex',JSON.stringify(r))}catch(e){}applyCss(r);syncUrls(r)}
 function big(i){var src=i.currentSrc||i.src;
@@ -155,7 +155,7 @@ function rebuild(){strips.forEach(function(s){s.innerHTML=''});
  [].forEach.call(document.images,function(i){i.__cva=0});tick();}
 var lastScroll=0,lastTick=0,t0=Date.now();
 function fs(){return document.fullscreenElement||document.webkitFullscreenElement}
-function tick(){if(fs())return;var nw=Date.now();if(root&&nw-lastScroll<300&&nw-lastTick<1500)return;
+function tick(){if(fs()||document.readyState==='loading')return;var nw=Date.now();if(root&&nw-lastScroll<300&&nw-lastTick<1500)return;
  lastTick=nw;
  try{tick0()}catch(e){window.__cvErr=String(e&&e.message||e);if(!window.__cvErrShown){window.__cvErrShown=1;var d=box('cv-err','bottom:12px;border-color:#FF7A87');d.textContent='두쪽 보기 오류: '+window.__cvErr;setTimeout(function(){d.remove()},8000)}}}
 function tick0(){
@@ -176,15 +176,17 @@ function tick0(){
  var learned=0;
  bigs.forEach(function(i,k){i.__cvk=k;
   var src=key(i.currentSrc||i.src);
-  // 위치 규칙에 걸린 광고 이미지 주소를 기억 → 다음부터 요청 자체를 막고 처음부터 숨김(최근 300개).
+  // 위치 규칙에 걸린 광고 이미지 주소를 기억 → 다음부터 요청 자체를 막고 처음부터 숨김(최근 100개).
   // 물음표 붙은 주소는 안 배움(물음표 앞만 비교하므로 view.php?id=… 같은 본문 그림까지 다 막힘)
-  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&settled(imgs,i)&&src.indexOf('http')==0&&(i.currentSrc||i.src).indexOf('?')<0&&r.au.indexOf(src)<0&&r.urls.indexOf(src)<0){r.au.push(src);if(r.au.length>300)r.au.shift();learned=1}
+  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&settled(imgs,i)&&src.indexOf('http')==0&&(i.currentSrc||i.src).indexOf('?')<0&&r.au.indexOf(src)<0&&r.urls.indexOf(src)<0){r.au.push(src);if(r.au.length>100)r.au.shift();learned=1}
   var ex=blk(r,i)||r.idx.indexOf(k)>=0;i.__cvx=ex;
   if(o.two)return;
   if(ex){if(!i.__cvhid){collapse(i);i.__cvhid=1}return}
   if(i.__cvhid){(i.__cvhs||[i]).forEach(function(el){el.style.display=''});i.__cvhid=0}
  });
  if(learned)saveRules(r);
+ // 위치 규칙 자리까지 그림이 다 자리 잡으면 그림 뜰 때마다 하던 검사를 멈춤
+ if(r.idx.length){var m=Math.max.apply(null,r.idx);idxDone=bigs.length>m&&before(imgs,bigs[m])}else idxDone=1;
  if(!o.two)return;
  if(root){var live={};imgs.forEach(function(i){live[i.__cvi]=1});strips.forEach(function(s){[].slice.call(s.children).forEach(function(c){if(!live[c.__cvi])c.remove()})})}
  if(!anchorTaken)takeAnchor(bigs);
@@ -261,19 +263,21 @@ window.__cvEx=function(on){if(bar){bar.remove();bar=null}if(bx){bx.remove();bx=n
   bar.appendChild(btn('초기화',function(){saveRules({urls:[],idx:[],sels:[],au:[],av:2});location.reload()}));
   bar.appendChild(res);}};
 window.addEventListener('scroll',function(){lastScroll=Date.now();upd(false)},{passive:true});window.addEventListener('resize',function(){upd()});
-var rafPending=0;
+// 그림이 뜨는 즉시(그리기 전 프레임) 위치 규칙 적용: 규칙 자리까지만, 한 페이지 최대 30번(그 뒤엔 0.8초 검사만)
+var rafPending=0,idxDone=0,loadTicks=0;
 try{document.addEventListener('load',function(e){var t=e.target;
- if(o.two||rafPending||!t||t.tagName!=='IMG'||t.closest('#cv-root'))return;
- rafPending=1;requestAnimationFrame(function(){rafPending=0;if(!fs())try{tick0()}catch(x){}})},true)}catch(e){}
+ if(o.two||idxDone||rafPending||loadTicks>=30||!t||t.tagName!=='IMG'||t.naturalWidth<350||t.closest('#cv-root'))return;
+ rafPending=1;loadTicks++;requestAnimationFrame(function(){rafPending=0;if(!fs())try{tick0()}catch(x){}})},true)}catch(e){}
 var moPending=0;
 try{
  var r0=rules();applyCss(r0);syncUrls(r0);
  new MutationObserver(function(){
-  if(moPending)return;
+  if(moPending||document.readyState==='loading')return; // 페이지 읽는 중엔 검사 안 함(첫 화면 늦춤)
   moPending=1;
   setTimeout(function(){moPending=0;if(!fs())tick0()},250);
  }).observe(document.documentElement,{childList:true,subtree:true});
 }catch(e){}
+try{document.addEventListener('DOMContentLoaded',function(){tick()})}catch(e){}
 window.__cvTimer=setInterval(tick,800);tick();
 })()"""
 }
