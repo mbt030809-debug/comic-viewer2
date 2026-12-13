@@ -103,7 +103,10 @@ class Browser(private val a: MainActivity) {
             @JavascriptInterface
             fun videoSession(json: String) { if (shown()) a.runOnUiThread { a.video.onSession(json) } }
             @JavascriptInterface
-            fun videoHold() { if (shown()) a.runOnUiThread { a.video.onHold() } }
+            fun videoHold(json: String) { if (shown()) a.runOnUiThread { a.video.onHold(json) } }
+            /** 꾹 눌러 열기 경과: swap / gone / reject (정해진 값만, 문구는 앱이 정함) */
+            @JavascriptInterface
+            fun videoHoldNote(code: String) { if (shown()) a.runOnUiThread { a.video.onHoldNote(code) } }
             @JavascriptInterface
             fun setAdMode(on: Boolean) {
                 if (shown()) a.runOnUiThread {

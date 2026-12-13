@@ -65,6 +65,15 @@ class VideoController(
             if (webView == null && !useWeb) { adoptWeb(cur, view, callback); return }
             callback.onCustomViewHidden(); return // 두 번째 전체화면은 받지 않음
         }
+        open(view, callback, prefs.videoApp)
+    }
+
+    /**
+     * 전체화면 열기. [view] = 사이트 전체화면 화면(앱이 꾹 누르기로 바로 열면 null: 웹 화면 없이 앱 플레이어만).
+     * [app] = 앱 플레이어로 재생(이번 전체화면만. 웹 플레이어 모드에서 사이트 전체화면이 안 열려 대신 열 때 true)
+     */
+    private fun open(view: View?, callback: WebChromeClient.CustomViewCallback?, app: Boolean) {
+        holdPending = false
         h.removeCallbacks(restoreRun)
         webView = view; cb = callback
         shownAt = SystemClock.uptimeMillis()
@@ -74,19 +83,19 @@ class VideoController(
         // 방향·시스템 바를 먼저 최종 상태로(이후 크기가 바뀌는 일 없게). 화면은 크기가 자리 잡은 뒤에 보인다
         act.requestedOrientation = orientation()
         onBars(true)
-        view.setBackgroundColor(android.graphics.Color.BLACK)
-        (view.parent as? ViewGroup)?.removeView(view)
+        view?.setBackgroundColor(android.graphics.Color.BLACK)
+        (view?.parent as? ViewGroup)?.removeView(view)
         val l = VideoLayer(act, prefs.videoSeekSec, prefs.videoFit,
             { sec -> seek(sec) },
             { m -> prefs.videoFit = m; (native ?: pending)?.setFit(m); web.evaluateJavascript(VideoScripts.videoFit(m), null) },
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
         l.onHold = { exit() }
-        l.setAppMode(prefs.videoApp)
-        l.onPlayerMode = { app -> prefs.videoApp = app; switchPlayer(l, app) }
+        l.setAppMode(app)
+        l.onPlayerMode = { on -> prefs.videoApp = on; switchPlayer(l, on) }
         layer = l
         (act.window.decorView as ViewGroup).addView(l, ViewGroup.LayoutParams(-1, -1))
-        grown = false; settled = false; revealed = false; ready = null; useWeb = !prefs.videoApp; webPos = -1.0
+        grown = false; settled = false; revealed = false; ready = null; useWeb = !app; webPos = -1.0
         // 앱 플레이어: 웹 영상은 지금 위치에서 멈춰 둔다. 검은 화면이 커지는 동안 앱 플레이어가 이 위치부터 받아 두고, 준비되면 보이며 재생
         // 웹 플레이어: 검은 화면이 커진 뒤 사이트 영상을 그대로 보임
         if (!useWeb) pauseWeb()
@@ -240,45 +249,77 @@ class VideoController(
     }
 
     /**
-     * 영상 꾹 누르기: 영상이 있는 프레임(iframe 포함)의 수집기가 450ms 누름을 알리면([onHold]) 진동하고 바로
-     * 누르던 터치를 웹에서 취소한 뒤 누른 자리에 합성 탭 → 그 프레임이 사용자 탭 안에서 그 영상을 전체화면으로 연다.
-     * 손가락을 뗄 때까지 남은 진짜 터치는 웹으로 보내지 않는다
+     * 영상 꾹 누르기: 영상이 있는 프레임(iframe 포함)의 수집기가 450ms 누름을 알리면([onHold]) 진동하고 연다.
+     * 손을 뗄 때(touchend) 페이지가 사이트 전체화면을 여는 데 쓰이므로 터치는 끝까지 웹으로 보낸다
      */
     private val hooked by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) } // 수집기 없으면 합성 탭이 페이지를 눌러 버림
     private var downX = 0f; private var downY = 0f
     private var fingerDown = false; private var upAt = 0L
-    private var swallow = false   // 꾹 눌러 연 뒤 손가락을 뗄 때까지 웹으로 안 보냄
     private var synth = false     // 앱이 보내는 합성 터치 중
     private var cover: View? = null
     private var openX = -1f; private var openY = -1f; private var openAt = 0L; private var openLand = false
 
-    /** 웹 화면 터치(Bars의 터치 리스너가 넘김). true면 이 터치는 웹으로 보내지 않음 */
-    fun onWebTouch(e: MotionEvent): Boolean {
-        if (synth) return false
+    /** 웹 화면 터치(Bars의 터치 리스너가 넘김): 꾹 누른 자리·손 뗀 때 기록 */
+    fun onWebTouch(e: MotionEvent) {
+        if (synth) return
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; fingerDown = true; swallow = false }
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; fingerDown = true }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 fingerDown = false; upAt = SystemClock.uptimeMillis()
-                if (swallow) { swallow = false; return true }
+                if (holdPending) checkWebOpened()
             }
         }
-        return swallow
     }
 
-    /** 페이지가 알린 영상 꾹 누름: 손을 떼기 전에 바로 연다 */
-    fun onHold() {
+    /**
+     * 페이지가 알린 영상 꾹 누름([json] = 그 영상의 주소·위치·목록·길이).
+     * 앱 플레이어 모드: 사이트 전체화면을 기다리지 않고 바로 연다(사이트가 클릭을 막거나 전체화면을 허용하지 않아도 열림).
+     *   손을 떼면 페이지가 사이트 전체화면도 열고, 열리면 뒤에 붙여 둔다([adoptWeb]: 앱 플레이어가 실패하면 웹 영상으로 이어 갈 자리)
+     * 웹 플레이어 모드: 손을 떼는 순간 페이지가 사이트 전체화면을 연다. 안 열리면 앱 플레이어로 대신 연다([fallbackToApp])
+     */
+    fun onHold(json: String) {
         if (isShowing || !hooked) return
         if (!fingerDown && SystemClock.uptimeMillis() - upAt > 1000) return
         web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         markOpen()
-        if (fingerDown) {
-            swallow = true
-            val now = SystemClock.uptimeMillis()
-            val c = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, downY, 0)
-            synth = true; try { web.dispatchTouchEvent(c) } finally { synth = false }
-            c.recycle()
+        holdInfo = json
+        if (!prefs.videoApp) {
+            diag("꾹 누름 → 손 떼면 웹 전체화면")
+            holdPending = true
+            if (!fingerDown) checkWebOpened()
+            return
         }
-        tapAt(downX, downY)
+        diag("꾹 누름 → 앱이 바로 엶")
+        openDirect(json)
+    }
+
+    // 웹 플레이어 모드에서 꾹 누른 뒤 사이트 전체화면을 기다리는 중
+    private var holdPending = false
+    private var holdInfo = ""
+
+    /** 페이지 알림: swap = 영상 태그가 바뀌어 다시 찾음, gone = 영상이 사라짐, reject = 사이트 전체화면 거절 */
+    fun onHoldNote(code: String) {
+        when (code) {
+            "swap" -> diag("영상 태그 바뀜 → 다시 찾아 엶")
+            "gone" -> fallbackToApp("영상 사라짐")
+            "reject" -> fallbackToApp("웹 전체화면 거절")
+        }
+    }
+
+    /** 손을 뗀 뒤 1.2초 안에 사이트 전체화면이 안 열리면 앱 플레이어로 */
+    private fun checkWebOpened() { h.postDelayed({ fallbackToApp("웹 전체화면 안 열림") }, 1200) }
+
+    private fun fallbackToApp(why: String) {
+        if (!holdPending || isShowing) return
+        holdPending = false
+        diag("$why → 앱 플레이어로")
+        openDirect(holdInfo)
+    }
+
+    /** 꾹 누른 영상의 정보로 웹 화면 없이 앱 플레이어 전체화면을 연다 */
+    private fun openDirect(json: String) {
+        info = runCatching { JSONObject(json) }.getOrNull(); infoAt = SystemClock.uptimeMillis()
+        open(null, null, app = true)
     }
 
     /** 꾹 누른 자리(화면 좌표)를 기억: 전체화면이 그 자리에서 커지게 */

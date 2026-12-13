@@ -98,45 +98,62 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
  else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
   if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
  bc(d)});
-// 영상 꾹 누르기: 손가락 하나로 영상 위를 450ms 움직이지 않고 누르면 앱에 알림(진동). 앱이 곧바로 그 자리에 보내는
-// 합성 클릭 안에서 그 영상을 전체화면으로 연다(손 떼기 기다리지 않음). 누르는 동안 페이지의 길게 누르기 메뉴·선택은 막음
+// 영상 꾹 누르기: 손가락 하나로 영상 위를 450ms 움직이지 않고 누르면 그 영상 정보를 앱에 알림(진동).
+// - 앱 플레이어 모드: 앱이 이 정보로 바로 전체화면을 연다(사이트 전체화면을 기다리지 않음)
+// - 손을 떼는 순간(touchend = 사용자 동작) 그 영상을 사이트 전체화면으로도 연다. 클릭이 아니라서 사이트가 클릭을 막아도 열린다
+//   (웹 플레이어 모드는 이것으로 열고, 앱 플레이어 모드는 앱 플레이어가 실패할 때 웹 영상으로 이어 갈 자리로 뒤에 붙여 둔다)
+// 누르는 동안 페이지의 길게 누르기 메뉴·선택은 막음
 var lp=null;
 function vAt(e,x,y){try{var p=e.composedPath();for(var i=0;i<p.length;i++)if(p[i].tagName=='VIDEO')return p[i]}catch(z){}
  try{var els=document.elementsFromPoint(x,y);for(var j=0;j<els.length;j++)if(els[j].tagName=='VIDEO')return els[j]}catch(z){}return null}
-function lpOff(){if(lp&&!lp.end){clearTimeout(lp.tm);lp=null}}
+// 그 자리를 덮는 영상(손 떼기 전에 플레이어가 영상 태그를 갈아끼운 경우 다시 찾기. 터치를 안 받는 영상도 위치로 찾음)
+function vXY(x,y){var v=vAt({composedPath:function(){return[]}},x,y);if(v)return v;
+ [].forEach.call(document.querySelectorAll('video'),function(c){var b=c.getBoundingClientRect();
+  if(!v&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom&&b.width>0)v=c});return v}
+function inf(v){var M=v.__cvMan;return JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0,m:M?M.u:'',k:M?M.k:'',
+ n:document.querySelectorAll('video').length,d:isFinite(v.duration)?v.duration:0})}
+function note(c){var b=B();if(b&&b.videoHoldNote)b.videoHoldNote(c)}
+function lpOff(){if(lp&&!lp.held){clearTimeout(lp.tm);lp=null}}
 window.addEventListener('touchstart',function(e){
  if(lp&&lp.end&&Date.now()-lp.end<1000)return;
  if(lp)clearTimeout(lp.tm);lp=null;
  if(e.touches.length!=1)return;
  var t=e.touches[0],v=vAt(e,t.clientX,t.clientY);if(!v)return;
  var L=lp={v:v,x:t.clientX,y:t.clientY,held:0,end:0};
- L.tm=setTimeout(function(){if(lp!==L)return;L.held=1;L.end=Date.now();var b=B();if(b&&b.videoHold)b.videoHold()},450)},{capture:true,passive:true});
-window.addEventListener('touchmove',function(e){if(!lp||lp.end)return;var t=e.touches[0];
+ L.tm=setTimeout(function(){if(lp!==L)return;L.held=1;L.end=Date.now();
+  window.__cvS={v:v};v.__cvPaused=1; // 이 영상이 이번 세션 대상, 앱 플레이어를 닫으면 이어 재생될 대상
+  var b=B();if(b&&b.videoHold)b.videoHold(inf(v))},450)},{capture:true,passive:true});
+window.addEventListener('touchmove',function(e){if(!lp||lp.held)return;var t=e.touches[0];
  if(e.touches.length!=1||Math.abs(t.clientX-lp.x)>10||Math.abs(t.clientY-lp.y)>10)lpOff()},{capture:true,passive:true});
-function lpEnd(e){if(!lp||lp.end||e.touches.length)return;clearTimeout(lp.tm);if(lp.held)lp.end=Date.now();else lp=null}
-window.addEventListener('touchend',lpEnd,{capture:true,passive:true});
+function lpEnd(e){var L=lp;if(!L||e.touches.length)return;
+ if(!L.held){clearTimeout(L.tm);lp=null;return}
+ if(L.up)return;L.up=1;L.end=Date.now();
+ if(e.type!='touchend'||L.done)return; // 취소된 터치는 사용자 동작이 아니라 못 엶(앱이 앱 플레이어로 대신 엶)
+ L.done=1;e.preventDefault(); // 이어지는 클릭(사이트의 재생/멈춤 등)이 생기지 않게
+ var v=L.v;if(!document.contains(v)){v=vXY(L.x,L.y);note(v?'swap':'gone');if(!v)return}
+ window.__cvOpen(v)}
+window.addEventListener('touchend',lpEnd,{capture:true,passive:false});
 window.addEventListener('touchcancel',lpEnd,{capture:true,passive:true});
 window.addEventListener('contextmenu',function(e){if(lp&&lp.held){e.preventDefault();e.stopImmediatePropagation()}},true);
 // 영상 세션의 영상이 끝나면 전체화면 닫기
 document.addEventListener('ended',function(e){var S=window.__cvS;if(!S||S.v!==e.target)return;
  try{var x=document.exitFullscreen||document.webkitExitFullscreen;if(x&&(document.fullscreenElement||document.webkitFullscreenElement)){var r=x.call(document);if(r&&r.catch)r.catch(function(){})}}catch(z){}},true);
-window.__cvOpen=function(v){window.__cvS={v:v};function f(){window.__cvS=null}
+// 사이트 전체화면을 못 열면(틀에 전체화면 허용 없음 등) 앱에 알림 → 앱 플레이어로 대신 연다. 세션은 그대로 둔다
+window.__cvOpen=function(v){window.__cvS={v:v};function f(){note('reject')}
  try{var pp=v.play();if(pp&&pp.catch)pp.catch(function(){})}catch(z){}
  try{var q=v.requestFullscreen||v.webkitRequestFullscreen;if(q){var p=q.call(v);if(p&&p.catch)p.catch(f)}
   else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else f()}catch(z){f()}};
-// 꾹 누른 직후(1초) 클릭은 앱의 합성 탭: 페이지로 보내지 않고 그 영상을 한 번만 연다
+// 꾹 누른 뒤(손 뗀 뒤 1초까지) 오는 클릭은 삼킴: 페이지가 눌린 것으로 처리하지 않게
 window.addEventListener('click',function(e){var L=lp;if(!L||!L.end)return;
  if(Date.now()-L.end>1000){lp=null;return}
- e.stopImmediatePropagation();e.preventDefault();
- if(!L.done){L.done=1;if(document.contains(L.v))window.__cvOpen(L.v)}},true);
+ e.stopImmediatePropagation();e.preventDefault()},true);
 function most(r){var v=null,bs=0;[].forEach.call(r.querySelectorAll('video'),function(x){var b=x.getBoundingClientRect();
  var s=Math.max(0,Math.min(b.right,innerWidth)-Math.max(b.left,0))*Math.max(0,Math.min(b.bottom,innerHeight)-Math.max(b.top,0))*(x.paused?1:2);
  if(s>bs){bs=s;v=x}});return v}
 function fsc(){var r=document.fullscreenElement||document.webkitFullscreenElement;if(!r){window.__cvS=null;return}
  var S=window.__cvS,v=(S&&S.v&&(r===S.v||r.contains(S.v)))?S.v:r.tagName=='VIDEO'?r:most(r);if(!v)return;
- window.__cvS={v:v};var M=v.__cvMan,b=B();
- if(b&&b.videoSession)b.videoSession(JSON.stringify({s:v.currentSrc||'',t:v.currentTime||0,m:M?M.u:'',k:M?M.k:'',
-  n:document.querySelectorAll('video').length,d:isFinite(v.duration)?v.duration:0}))}
+ window.__cvS={v:v};var b=B();
+ if(b&&b.videoSession)b.videoSession(inf(v))}
 document.addEventListener('fullscreenchange',fsc);document.addEventListener('webkitfullscreenchange',fsc);
 })()"""
 
