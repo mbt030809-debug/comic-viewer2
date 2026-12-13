@@ -29,7 +29,6 @@ import com.example.comicviewer.domain.BypassProxy
 import com.example.comicviewer.domain.WebScripts
 import com.example.comicviewer.video.StreamCatcher
 import com.example.comicviewer.video.VideoScripts
-import java.io.ByteArrayInputStream
 
 /**
  * [browser] 웹뷰 자체: 설정, 앱↔페이지 연결(__cvBridge), 페이지 이벤트(시작·끝·오류)를 각 기능에 전달,
@@ -144,9 +143,10 @@ class Browser(private val a: MainActivity) {
         }
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
-                // 내장 광고 서버 목록 + 이 사이트에서 지운 광고 주소: 보내지 않고 빈 응답(받는 시간·깜빡임 없음)
+                // 내장 광고 서버 목록 + 이 사이트에서 지운 광고 주소: 보내지 않고 종류에 맞는 빈 응답·대역 스크립트
+                // (빈 204는 광고·분석 스크립트를 기다리는 사이트의 이동 코드를 멈추게 함)
                 if (!r.isForMainFrame && (AdHosts.isAd(r.url?.host) || a.adStore.isBlocked(r.url?.toString()))) {
-                    return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                    return AdHosts.stub(r)
                 }
                 // 요청 헤더(Referer·Origin·토큰 등)를 기억해 두고 앱 플레이어가 같은 헤더로 받게 한다
                 catcher.onRequest(r.url.toString(), r.url?.path, r.requestHeaders)
