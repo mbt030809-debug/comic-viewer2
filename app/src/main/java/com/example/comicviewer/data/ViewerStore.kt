@@ -16,7 +16,9 @@ class ViewerStore(private val prefs: SharedPreferences) {
         var url: String,
         var time: Long,
         var base: String = ""
-    )
+    ) {
+        fun copy() = Series(name, key, last, max, eps.toMutableSet(), url, time, base)
+    }
 
     class Pos(
         val key: String,
@@ -37,9 +39,18 @@ class ViewerStore(private val prefs: SharedPreferences) {
     }
 
     // ---- 웹툰 기록 ----
-    fun loadSeries(): MutableList<Series> = try {
+    // 제목 확인이 1초마다 기록을 보므로, 저장된 JSON(최대 5000개)을 매번 다시 읽지 않고 메모리에 한 번만 둔다
+    @Volatile private var seriesSnap: List<Series>? = null
+
+    /** 읽기 전용(고치지 말 것). 고쳐서 저장하려면 [loadSeries] */
+    fun seriesSnapshot(): List<Series> = seriesSnap ?: parseSeries().also { seriesSnap = it }
+
+    /** 고쳐도 되는 복사본 */
+    fun loadSeries(): MutableList<Series> = seriesSnapshot().mapTo(ArrayList()) { it.copy() }
+
+    private fun parseSeries(): List<Series> = try {
         val a = JSONArray(prefs.getString("series", "[]"))
-        MutableList(a.length()) {
+        List(a.length()) {
             val o = a.getJSONObject(it)
             val e = o.getJSONArray("eps")
             Series(
@@ -49,11 +60,12 @@ class ViewerStore(private val prefs: SharedPreferences) {
             )
         }
     } catch (_: Exception) {
-        mutableListOf()
+        emptyList()
     }
 
     fun saveSeries(all: List<Series>) {
         val l = if (all.size > 5000) all.sortedByDescending { it.time }.take(5000) else all
+        seriesSnap = l.map { it.copy() }
         val a = JSONArray()
         l.forEach {
             a.put(

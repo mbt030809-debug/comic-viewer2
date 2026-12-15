@@ -62,7 +62,7 @@ class ReadHistory(private val a: MainActivity) {
         val title = a.web.title ?: ""
         if (title == lastTitle) titleStable++ else { lastTitle = title; titleStable = 0 }
         var parsed = ViewerStore.parseTitle(title)
-        val seriesList = a.store.loadSeries()
+        val seriesList = a.store.seriesSnapshot() // 읽기 전용(1초마다 불림). 저장할 때만 복사본
         val cleanHere = ViewerStore.cleanUrl(url)
         if (parsed != null && seriesList.any { ViewerStore.baseOf(it).isNotEmpty() && ViewerStore.baseOf(it) == cleanHere }) {
             parsed = null
@@ -80,12 +80,13 @@ class ReadHistory(private val a: MainActivity) {
         if (pr != null) {
             val (name, ep) = pr
             val normKey = ViewerStore.norm(name)
-            val sr = seriesList.firstOrNull { it.key == normKey }
-                ?: ViewerStore.Series(name, normKey, ep, ep, mutableSetOf(), "", 0L).also { seriesList.add(it) }
+            val all = a.store.loadSeries()
+            val sr = all.firstOrNull { it.key == normKey }
+                ?: ViewerStore.Series(name, normKey, ep, ep, mutableSetOf(), "", 0L).also { all.add(it) }
             ViewerStore.parentUrl(a.web.url)?.let { sr.base = it }
             sr.name = name; sr.last = ep; sr.max = maxOf(sr.max, ep); sr.eps.add(ep)
             sr.url = a.web.url ?: sr.url; sr.time = System.currentTimeMillis()
-            a.store.saveSeries(seriesList)
+            a.store.saveSeries(all)
         } else {
             showSeriesNotice(key, seriesList)
         }

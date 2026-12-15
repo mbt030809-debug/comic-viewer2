@@ -53,15 +53,27 @@ class Browser(private val a: MainActivity) {
         return c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    /** 차단으로 보이는 오류면 우회 목록에 넣고 우회 적용 후 다시 불러온다(호스트당 1회). */
-    private fun learnBlocked(host: String?, mainFrame: Boolean): Boolean {
-        if (!online()) return false
+    /**
+     * 차단으로 보이는 오류면 우회 목록에 넣는다(호스트당 1회). 우회 적용 뒤
+     * - 본문 페이지([reload])면 페이지를 다시 불러오고
+     * - 그림 등 하위 요소면 페이지는 그대로 두고 그 서버의 못 받은 그림만 다시 받는다(읽던 페이지가 새로 로딩되지 않게)
+     * 광고 서버는 이미 앱이 막으므로 배우지 않는다.
+     */
+    private fun learnBlocked(w: WebView, host: String?, mainFrame: Boolean, reload: Boolean = mainFrame): Boolean {
+        if (!online() || AdHosts.isAd(host)) return false
+        val dom = BypassProxy.domainOf(host ?: return false) ?: return false
         val added = BypassProxy.learn(host) {
-            a.runOnUiThread { a.pageHandler.removeCallbacks(bypassReload); a.pageHandler.postDelayed(bypassReload, 300) }
+            a.runOnUiThread {
+                if (!reload) w.evaluateJavascript(WebScripts.retryImages(dom), null)
+                else if (w === a.web) { a.pageHandler.removeCallbacks(bypassReload); a.pageHandler.postDelayed(bypassReload, 300) }
+                else w.reload()
+            }
         }
-        if (added && mainFrame) Toast.makeText(a, "차단 사이트로 확인돼 우회해서 다시 불러와요", Toast.LENGTH_SHORT).show()
+        if (added && mainFrame && w === a.web) Toast.makeText(a, "차단 사이트로 확인돼 우회해서 다시 불러와요", Toast.LENGTH_SHORT).show()
         return added
     }
+
+    private var lastVisit: String? = null
 
     var adBlockMode = false
 
@@ -75,7 +87,7 @@ class Browser(private val a: MainActivity) {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     fun setupWebView(w: WebView, tabId: Long, catcher: StreamCatcher) {
         var earlyAdInjected = false
-        fun shown() = w === w
+        fun shown() = w === a.web // 지금 화면에 보이는 탭인지(가려진 탭은 자기 탭 기록만 고치고 화면 기능은 건드리지 않음)
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
         w.settings.apply {
@@ -171,7 +183,7 @@ class Browser(private val a: MainActivity) {
                 a.history.saving = false
                 a.history.titleStable = 0
                 a.history.titleFresh = false
-                if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(lastNavUrl?.let { Uri.parse(it).host }, true)
+                if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(w, lastNavUrl?.let { Uri.parse(it).host }, true)
                 else lastNavUrl = u
                 a.pageHandler.postDelayed({ if (w.progress < 100) a.urlBar.showLoad(100) }, 15000)
                 for (i in 1..8) a.pageHandler.postDelayed({ a.history.checkTitle() }, 1000L * i)
@@ -199,11 +211,14 @@ class Browser(private val a: MainActivity) {
                 }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
-                if (e.errorCode in BLOCK_ERRORS && learnBlocked(r.url.host, r.isForMainFrame)) return
+                if (e.errorCode in BLOCK_ERRORS && learnBlocked(w, r.url.host, r.isForMainFrame)) return
                 if (r.isForMainFrame && shown()) Toast.makeText(a, "로드 실패 · ${e.description}", Toast.LENGTH_SHORT).show()
             }
             override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: SslError) {
-                learnBlocked(Uri.parse(e.url).host, false) // 통신사 DNS 변조로 다른 서버 인증서가 온 경우
+                // 통신사 DNS 변조로 다른 서버 인증서가 온 경우. 본문 주소의 서버면 다시 불러오고, 하위 요소면 그림만 다시 받음
+                val sh = Uri.parse(e.url).host
+                val main = sh != null && (sh == Uri.parse(v.url ?: "").host || sh == Uri.parse(lastNavUrl ?: "").host)
+                learnBlocked(w, sh, false, reload = main)
                 h.cancel()
             }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -232,9 +247,11 @@ class Browser(private val a: MainActivity) {
         if (u.isNullOrEmpty() || u == "about:blank") return
         if (a.tabStore.update(tabId, url = u)) a.tabs.render()
         if (!shown) return
+        a.urlBar.showUrl(u)
+        if (u == lastVisit) return // 한 번 이동에 시작·기록·끝 세 번 불림: 같은 주소면 저장·방문 횟수를 다시 하지 않음
+        lastVisit = u
         a.prefs.lastUrl = u
         a.prefs.addVisit(u)
-        a.urlBar.showUrl(u)
     }
 
     fun applyTwo(v: Boolean) {

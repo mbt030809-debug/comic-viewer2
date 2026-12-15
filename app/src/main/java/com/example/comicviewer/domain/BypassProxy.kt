@@ -121,7 +121,7 @@ object BypassProxy {
     }
 
     /** a.b.example.com → example.com, x.comic.co.kr → comic.co.kr */
-    private fun domainOf(host: String): String? {
+    fun domainOf(host: String): String? {
         val h = host.lowercase().trim('.')
         if (h.isEmpty() || h.all { it.isDigit() || it == '.' } || h.contains(':')) return null
         val p = h.split('.')

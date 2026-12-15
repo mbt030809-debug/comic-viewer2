@@ -71,10 +71,13 @@ try{var XO=XMLHttpRequest.prototype.open,XS=XMLHttpRequest.prototype.send;
  XMLHttpRequest.prototype.send=function(){var x=this;x.addEventListener('load',function(){try{
   if(x.responseType===''||x.responseType==='text'){var k=sniff(x.responseText);if(k)rep(x.responseURL||String(x.__cvu),k)}}catch(e){}});
   return XS.apply(this,arguments)}}catch(e){}
+// 응답 앞부분(4KB)만 읽고 멈춤: 페이지가 받는 글·JSON 응답을 통째로 한 번 더 읽지 않게
+function head(r){try{var b=r.clone().body;if(!b||!b.getReader)return;var rd=b.getReader(),dec=new TextDecoder(),t='',end=0;
+ function fin(){if(end)return;end=1;try{var c=rd.cancel();if(c&&c.catch)c.catch(function(){})}catch(e){}var k=sniff(t);if(k)rep(r.url,k)}
+ (function nx(){rd.read().then(function(x){if(x.done){fin();return}t+=dec.decode(x.value,{stream:true});if(t.length>=4096)fin();else nx()}).catch(function(){})})()}catch(e){}}
 try{var F=window.fetch;if(F)window.fetch=function(){var p=F.apply(this,arguments);
  p.then(function(r){try{var ct=(r.headers.get('content-type')||'').toLowerCase(),cl=+(r.headers.get('content-length')||0);
-  if(/mpegurl|dash|text|json|xml/.test(ct)||((!ct||/octet/.test(ct))&&cl>0&&cl<1048576))
-   r.clone().text().then(function(t){var k=sniff(t);if(k)rep(r.url,k)}).catch(function(){})}catch(e){}}).catch(function(){});
+  if(/mpegurl|dash|text|json|xml/.test(ct)||((!ct||/octet/.test(ct))&&cl>0&&cl<1048576))head(r)}catch(e){}}).catch(function(){});
  return p}}catch(e){}
 try{var M=navigator.requestMediaKeySystemAccess;if(M)navigator.requestMediaKeySystemAccess=function(){rep('','drm');return M.apply(this,arguments)}}catch(e){}
 document.addEventListener('loadstart',function(e){var v=e.target;if(v&&v.tagName=='VIDEO'){v.__cvMan=null;
@@ -104,7 +107,11 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
 //   (웹 플레이어 모드는 앱이 450ms에 손 뗌을 대신 보내 누르는 순간 열린다)
 //   (웹 플레이어 모드는 이것으로 열고, 앱 플레이어 모드는 앱 플레이어가 실패할 때 웹 영상으로 이어 갈 자리로 뒤에 붙여 둔다)
 // 누르는 동안 페이지의 길게 누르기 메뉴·선택은 막음
+// 손 떼기(touchend)는 꾹 누르기가 성립했을 때만 막을 수 있게(passive:false) 붙인다. 늘 붙여 두면
+// 손 뗄 때마다 페이지가 한가해질 때까지 플링(넘김)이 기다려 로딩 중 손 넘김이 굼뜸
 var lp=null;
+function blkOn(){window.addEventListener('touchend',lpEnd,{capture:true,passive:false})}
+function blkOff(){window.removeEventListener('touchend',lpEnd,{capture:true})}
 function vAt(e,x,y){try{var p=e.composedPath();for(var i=0;i<p.length;i++)if(p[i].tagName=='VIDEO')return p[i]}catch(z){}
  try{var els=document.elementsFromPoint(x,y);for(var j=0;j<els.length;j++)if(els[j].tagName=='VIDEO')return els[j]}catch(z){}return null}
 // 그 자리를 덮는 영상(손 떼기 전에 플레이어가 영상 태그를 갈아끼운 경우 다시 찾기. 터치를 안 받는 영상도 위치로 찾음)
@@ -122,18 +129,18 @@ window.addEventListener('touchstart',function(e){
  var t=e.touches[0],v=vAt(e,t.clientX,t.clientY);if(!v)return;
  var L=lp={v:v,x:t.clientX,y:t.clientY,held:0,end:0};
  L.tm=setTimeout(function(){if(lp!==L)return;L.held=1;L.end=Date.now();
-  window.__cvS={v:v};v.__cvPaused=1; // 이 영상이 이번 세션 대상, 앱 플레이어를 닫으면 이어 재생될 대상
+  window.__cvS={v:v};v.__cvPaused=1;blkOn(); // 이 영상이 이번 세션 대상, 앱 플레이어를 닫으면 이어 재생될 대상
   var b=B();if(b&&b.videoHold)b.videoHold(inf(v))},450)},{capture:true,passive:true});
 window.addEventListener('touchmove',function(e){if(!lp||lp.held)return;var t=e.touches[0];
  if(e.touches.length!=1||Math.abs(t.clientX-lp.x)>10||Math.abs(t.clientY-lp.y)>10)lpOff()},{capture:true,passive:true});
 function lpEnd(e){var L=lp;if(!L||e.touches.length)return;
  if(!L.held){clearTimeout(L.tm);lp=null;return}
- if(L.up)return;L.up=1;L.end=Date.now();
+ if(L.up)return;L.up=1;L.end=Date.now();blkOff();
  if(e.type!='touchend'||L.done)return; // 취소된 터치는 사용자 동작이 아니라 못 엶(앱이 앱 플레이어로 대신 엶)
  L.done=1;e.preventDefault(); // 이어지는 클릭(사이트의 재생/멈춤 등)이 생기지 않게
  var v=L.v;if(!document.contains(v)){v=vXY(L.x,L.y);note(v?'swap':'gone');if(!v)return}
  window.__cvOpen(v)}
-window.addEventListener('touchend',lpEnd,{capture:true,passive:false});
+window.addEventListener('touchend',function(e){if(lp&&lp.held&&!lp.up)return;lpEnd(e)},{capture:true,passive:true}); // 성립한 꾹 누르기는 위 blkOn 리스너가 처리
 window.addEventListener('touchcancel',lpEnd,{capture:true,passive:true});
 window.addEventListener('contextmenu',function(e){if(lp&&lp.held){e.preventDefault();e.stopImmediatePropagation()}},true);
 // 영상 세션의 영상이 끝나면 전체화면 닫기

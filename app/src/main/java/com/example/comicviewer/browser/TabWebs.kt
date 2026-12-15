@@ -59,6 +59,7 @@ class TabWebs(private val a: MainActivity) {
             l.usedAt = SystemClock.elapsedRealtime()
             old.evaluateJavascript(VideoScripts.TAB_HIDE, null)
             old.onPause()
+            old.settings.offscreenPreRaster = false // 가려진 탭이 계속 미리 그리며 보이는 탭과 GPU·메모리를 다투지 않게
             old.visibility = View.GONE
         }
         val l = target ?: create(tabId, old)
@@ -70,6 +71,7 @@ class TabWebs(private val a: MainActivity) {
         a.history.saving = l.saving
         a.history.titleStable = 0
         l.web.translationY = old.translationY
+        l.web.settings.offscreenPreRaster = true
         l.web.visibility = View.VISIBLE
         l.web.onResume()
         a.applyScale()

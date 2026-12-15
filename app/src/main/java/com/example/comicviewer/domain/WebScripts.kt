@@ -33,6 +33,12 @@ try{new MutationObserver(function(){soon(400)}).observe(document.documentElement
 tick();
 })()"""
 
+    /** 우회를 막 배운 서버([domain]과 하위 도메인)의 못 받은 그림만 다시 요청(페이지 전체를 다시 불러오지 않음) */
+    fun retryImages(domain: String): String = """(function(D){[].forEach.call(document.images,function(i){try{
+var s=i.currentSrc||i.src;if(!s||(i.complete&&i.naturalWidth))return;var h=new URL(s,location.href).hostname;
+if(h!==D&&h.slice(-D.length-1)!=='.'+D)return;var o=i.getAttribute('src');if(o==null)return;i.setAttribute('src','');i.setAttribute('src',o)}catch(e){}})})(""" +
+        org.json.JSONObject.quote(domain) + ")"
+
     fun buildMainScript(two: Boolean, rtl: Boolean, gap: Int): String =
         SCRIPT.replace("__TWO__", "$two").replace("__RTL__", "$rtl").replace("__GAP__", "$gap")
 
@@ -93,7 +99,7 @@ function big(i){var src=i.currentSrc||i.src;
  i.__cvbs=src;
  if(w<350||h<100||w/h>8)return(i.__cvb=false);
  var r=i.getBoundingClientRect();
- if(r.width==0){i.__cvbs=null;return true}
+ if(r.width==0){if(i.__cvhid)return(i.__cvb=true);i.__cvbs=null;return true} // 우리가 숨긴 광고 그림은 결과 기억(매번 위치 재기 안 함)
  return(i.__cvb=(r.width>=window.innerWidth*0.6));}
 function takeAnchor(bigs){anchorTaken=1;
  for(var n=0;n<bigs.length;n++){var r=bigs[n].getBoundingClientRect();
@@ -155,7 +161,8 @@ function rebuild(){strips.forEach(function(s){s.innerHTML=''});
  [].forEach.call(document.images,function(i){i.__cva=0});tick();}
 var lastScroll=0,lastTick=0,t0=Date.now();
 function fs(){return document.fullscreenElement||document.webkitFullscreenElement}
-function tick(){if(fs()||document.readyState==='loading')return;var nw=Date.now();if(root&&nw-lastScroll<300&&nw-lastTick<1500)return;
+// 스크롤 중엔 0.8초 검사를 건너뜀(최대 1.5초에 한 번). 새로 뜬 그림은 load·MutationObserver 검사가 바로 처리
+function tick(){if(fs()||document.readyState==='loading')return;var nw=Date.now();if((root||!o.two)&&nw-lastScroll<300&&nw-lastTick<1500)return;
  lastTick=nw;
  try{tick0()}catch(e){window.__cvErr=String(e&&e.message||e);if(!window.__cvErrShown){window.__cvErrShown=1;var d=box('cv-err','bottom:12px;border-color:#FF7A87');d.textContent='두쪽 보기 오류: '+window.__cvErr;setTimeout(function(){d.remove()},8000)}}}
 function tick0(){
@@ -182,7 +189,7 @@ function tick0(){
   var ex=blk(r,i)||r.idx.indexOf(k)>=0;i.__cvx=ex;
   if(o.two)return;
   if(ex){if(!i.__cvhid){collapse(i);i.__cvhid=1}return}
-  if(i.__cvhid){(i.__cvhs||[i]).forEach(function(el){el.style.display=''});i.__cvhid=0}
+  if(i.__cvhid){(i.__cvhs||[i]).forEach(function(el){el.style.display=''});i.__cvhid=0;i.__cvbs=null}
  });
  if(learned)saveRules(r);
  // 위치 규칙 자리까지 그림이 다 자리 잡으면 그림 뜰 때마다 하던 검사를 멈춤
