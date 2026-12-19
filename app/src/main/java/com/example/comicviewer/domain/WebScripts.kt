@@ -1,6 +1,6 @@
 package com.example.comicviewer.domain
 
-/** 웹뷰에 주입하는 JavaScript 모음 (두쪽 보기, 이미지 위치 수집, 다음화 탐색, 광고 제거 박스). 영상 스크립트는 video.VideoScripts */
+/** 웹뷰에 주입하는 JavaScript 모음 (두쪽 보기, 이미지 위치 수집, 광고 제거 박스). 영상 스크립트는 video.VideoScripts */
 object WebScripts {
     /**
      * 첫 화면 이미지 먼저: 화면 안 이미지(최대 4장)를 높은 우선순위로 즉시 받고,
@@ -208,15 +208,6 @@ window.__cvImgs=function(){var out=[],y=window.scrollY;
  var blk=[];if(!root){[].slice.call(document.querySelectorAll('img,iframe,canvas,video')).forEach(function(e){if(e.closest('#cv-root')||e.closest('.cv-keep')||(e.tagName=='IMG'&&big(e)))return;var q=e.getBoundingClientRect();if(q.height>=10&&q.width>0)blk.push({t:q.top+y,h:q.height})})}
  return JSON.stringify({imgs:out,blk:blk})};
 window.__cvTick=tick;
-window.__cvNext=function(click){
- var c=document.querySelector('a[rel=next][href]');
- if(!c){var re=/다음\s*(화|회|편|话|話)|next\s*(ep|episode|chapter)|^\s*(다음|next)\s*${'$'}/i;
-  var as=[].slice.call(document.querySelectorAll('a,button'));
-  for(var n=0;n<as.length;n++){var a=as[n];if(a.closest('.cv-keep'))continue;
-   var t=(a.innerText||a.title||a.getAttribute('aria-label')||'').trim();
-   if(t.length>0&&t.length<=14&&re.test(t)){c=a;break}}}
- if(!c)return '';
- if(click)c.click();return c.href||'1';};
 function btn(t,f,p){var b=mk('button');b.textContent=t;b.style.cssText='margin:4px;padding:0 18px;height:40px;border:0;border-radius:20px;font:600 14px Roboto,sans-serif;'+(p?'background:#A67B5B;color:#FFFFFF':'background:#342F2B;color:#F4F2F0');b.onclick=function(ev){ev.stopPropagation();f()};return b}
 function box(id,css){var d=mk('div',id,'cv-keep');d.style.cssText='position:fixed;left:10px;right:10px;z-index:2147483647;color:#ECEDF4;font:500 14px/1.45 Roboto,sans-serif;text-align:center;padding:12px;border-radius:20px;background:rgba(27,28,36,.96);border:1px solid rgba(255,255,255,.09);box-shadow:0 6px 22px rgba(0,0,0,.5);'+css;document.body.appendChild(d);return d}
 function ovl(a,b){var w=Math.min(a.right,b.right)-Math.max(a.left,b.left),h=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);return(w>0&&h>0)?w*h:0}

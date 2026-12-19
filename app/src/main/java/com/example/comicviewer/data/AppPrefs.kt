@@ -82,14 +82,6 @@ class AppPrefs(context: Context) {
         get() = raw.getBoolean("calm", false)
         set(v) = raw.edit().putBoolean("calm", v).apply()
 
-    var nextWait: Int
-        get() = raw.getInt("nextWait", 20)
-        set(v) = raw.edit().putInt("nextWait", v).apply()
-
-    var autoNext: Boolean
-        get() = raw.getBoolean("autoNext", true)
-        set(v) = raw.edit().putBoolean("autoNext", v).apply()
-
     var foldAutoTwo: Boolean
         get() = raw.getBoolean("foldTwo", false)
         set(v) = raw.edit().putBoolean("foldTwo", v).apply()

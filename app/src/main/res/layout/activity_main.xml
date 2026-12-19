@@ -169,17 +169,6 @@
             android:background="@drawable/bg_text_btn" android:clickable="true" android:focusable="true" />
     </LinearLayout>
 
-    <LinearLayout android:id="@+id/nextBtn" android:layout_width="wrap_content" android:layout_height="48dp"
-        android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="24dp"
-        android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingStart="22dp" android:paddingEnd="16dp" android:background="@drawable/bg_next"
-        android:elevation="6dp" android:clickable="true" android:focusable="true" android:visibility="gone">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="다음화" android:textColor="@color/on_accent" android:textSize="15sp" android:textStyle="bold" />
-        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_marginStart="6dp"
-            android:src="@drawable/ic_skip_next" android:tint="@color/on_accent" android:importantForAccessibility="no" />
-    </LinearLayout>
-
     <!-- 플로팅 버튼: 상단 메뉴의 '버튼'을 켜면 드래그로 위치 변경(저장) -->
     <FrameLayout android:id="@+id/btnLayer" android:layout_width="match_parent" android:layout_height="match_parent"
         android:clipChildren="false">

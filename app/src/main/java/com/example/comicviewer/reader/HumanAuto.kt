@@ -220,7 +220,6 @@ class HumanAuto(private val a: MainActivity) {
 
     private fun finish() {
         a.reader.applyAuto(false)
-        if (a.prefs.autoNext) { a.reader.armResume(); a.reader.goNext() }
     }
 
     // ---- A·C: 흐름 (endPx < 0 이면 끝없이) ----

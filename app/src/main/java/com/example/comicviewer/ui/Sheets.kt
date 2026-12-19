@@ -355,7 +355,7 @@ object Sheets {
             sw("멀미 방지", prefs.calmMode) { prefs.calmMode = it; cb.onCalmChanged() }
         }
 
-        // 2. 스크롤 · 이동 (수동·음량·자동 스크롤 + 다음화 + 경계 멈춤 통합)
+        // 2. 스크롤 · 이동 (수동·음량·자동 스크롤 + 경계 멈춤 통합)
         group("스크롤 · 이동", R.drawable.ic_swap_vert) {
             sw("음량 버튼으로 페이지 이동", prefs.volScroll) { prefs.volScroll = it }
             bar("이동 거리 (한쪽)", 10, 300, prefs.pageRatio, { "$it%" }) { prefs.pageRatio = it }
@@ -375,9 +375,6 @@ object Sheets {
                 minSub = sub(prefs.autoWaitScale) { secs("최소 대기", prefs.autoWaitMin) { prefs.autoWaitMin = it.coerceIn(0, 3600) } }
             }
             flowSub = sub(!prefs.autoPageMode) { bar("자동 스크롤 속도", 20, 2000, prefs.autoSpeed, { "${it}px/s" }) { prefs.autoSpeed = it / 10 * 10 } }
-            lateinit var nextSub: LinearLayout
-            sw("자동 다음화", prefs.autoNext) { prefs.autoNext = it; nextSub.visibility = if (it) View.VISIBLE else View.GONE }
-            nextSub = sub(prefs.autoNext) { secs("전환 후 대기", prefs.nextWait) { prefs.nextWait = it.coerceIn(0, 600) } }
             divider()
             lateinit var snapSub: LinearLayout; lateinit var skipSub: LinearLayout
             sw("경계 멈춤", prefs.snapImg) { prefs.snapImg = it; snapSub.visibility = if (it) View.VISIBLE else View.GONE; if (it) cb.onSnapEnabled() }

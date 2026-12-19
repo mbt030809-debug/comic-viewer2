@@ -116,7 +116,6 @@ class MainActivity : Activity() {
     internal lateinit var web: WebView
     internal lateinit var autoBtn: Button
     private lateinit var twoBtn: View
-    internal lateinit var nextBtn: View
     internal lateinit var track: View
     internal lateinit var thumb: View
 
@@ -159,7 +158,6 @@ class MainActivity : Activity() {
         bars.init()
         autoBtn = findViewById(R.id.autoBtn)
         twoBtn = findViewById(R.id.twoBtn)
-        nextBtn = findViewById(R.id.nextBtn)
 
         applyKeepOn()
         reader.initScrollBar()
@@ -209,7 +207,6 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.editBtn).setOnClickListener { buttons.editMode = !buttons.editMode; buttons.applyEditVisual() }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { openSettings() }
         autoBtn.setOnClickListener { reader.applyAuto(!reader.auto) }
-        nextBtn.setOnClickListener { reader.goNext() }
         findViewById<View>(R.id.downBtn).setOnClickListener { reader.pageScroll(1) }
         findViewById<View>(R.id.topBtn).setOnClickListener { reader.pageAnim?.cancel(); reader.applyAuto(false); web.scrollTo(0, 0) }
         findViewById<View>(R.id.addTabBtn).setOnClickListener { tabs.add() }

@@ -202,10 +202,7 @@ class Browser(private val a: MainActivity) {
                 if (!shown()) return
                 a.history.titleFresh = true
                 a.pageHandler.postDelayed({ a.history.checkTitle() }, 300)
-                if (a.reader.resumeAuto) {
-                    a.reader.resumeAuto = false
-                    a.pageHandler.postDelayed({ a.reader.applyAuto(true) }, a.prefs.nextWait * 100L)
-                } else if (a.reader.auto && a.prefs.autoPageMode) {
+                if (a.reader.auto && a.prefs.autoPageMode) {
                     a.pageHandler.removeCallbacks(a.reader.pageAutoRun)
                     a.pageHandler.postDelayed(a.reader.pageAutoRun, 1500)
                 }
@@ -236,8 +233,6 @@ class Browser(private val a: MainActivity) {
         a.pageHandler.removeCallbacksAndMessages(null)
         a.reader.snapInfo = null
         a.analyzer.cancelPending()
-        a.reader.atBottomShown = false
-        a.nextBtn.visibility = View.GONE
         a.reader.pageAnim?.cancel()
         a.reader.stopHold()
     }

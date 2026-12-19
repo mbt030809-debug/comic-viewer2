@@ -53,7 +53,6 @@ class TabWebs(private val a: MainActivity) {
         a.video.exit()
         a.history.savePosNow(sync = true)
         a.reader.applyAuto(false)
-        a.reader.resumeAuto = false
         live.values.firstOrNull { it.web === old }?.let { l ->
             l.key = a.history.curKey; l.saving = a.history.saving
             l.usedAt = SystemClock.elapsedRealtime()

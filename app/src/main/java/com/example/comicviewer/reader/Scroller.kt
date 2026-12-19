@@ -17,7 +17,7 @@ import kotlin.math.abs
 
 /**
  * [reader] 웹툰 읽기 스크롤: 한 화면 넘김(이미지 경계 멈춤), 자동 스크롤(연속·페이지), 꾹 눌러 연속 스크롤,
- * 스크롤바, 끝 도달 시 다음 화, 차분 모드 마스크, 이미지 띠 분석 예약.
+ * 스크롤바, 차분 모드 마스크, 이미지 띠 분석 예약.
  */
 class Scroller(private val a: MainActivity) {
     var quietUntil = 0L
@@ -29,16 +29,6 @@ class Scroller(private val a: MainActivity) {
     var auto = false
 
     val human = HumanAuto(a) // [테스트 자동넘김]
-
-    var resumeAuto = false
-
-    val clearResume = Runnable { resumeAuto = false }
-
-    fun armResume() {
-        resumeAuto = true
-        a.appHandler.removeCallbacks(clearResume)
-        a.appHandler.postDelayed(clearResume, 20_000)
-    }
 
     fun applyCalm() { if (!a.prefs.calmMode) setMask(false) }
 
@@ -79,8 +69,6 @@ class Scroller(private val a: MainActivity) {
     var touchEndAt = 0L
 
     fun userScrolling() = touching || System.currentTimeMillis() - touchEndAt < 1500
-
-    var atBottomShown = false
 
     fun atBottom() = a.web.contentHeight > 0 && a.web.scrollY > 0 &&
         a.web.scrollY + a.web.height - (if (a.bars.full) 0 else a.bars.navInset) >= a.web.contentHeight * a.density - 80
@@ -129,7 +117,6 @@ class Scroller(private val a: MainActivity) {
                         Toast.makeText(a, "20분 지남 · 잠깐 쉬기", Toast.LENGTH_LONG).show()
                     }
                     updateThumb()
-                    updateBottomState()
                     a.history.checkTitle()
                     if (++analyzeTick % 3 == 0) scheduleAnalysis()
                 } catch (_: Exception) {
@@ -160,36 +147,8 @@ class Scroller(private val a: MainActivity) {
         lastScrollWork = now
         flowTick()
         updateThumb()
-        updateBottomState()
         if (a.prefs.snapImg) { a.pageHandler.removeCallbacks(analyzeRun); a.pageHandler.postDelayed(analyzeRun, 500) }
         if (a.history.saving && a.history.curKey != null) { a.pageHandler.removeCallbacks(saveRun); a.pageHandler.postDelayed(saveRun, 800) }
-    }
-
-    fun updateBottomState() {
-        val b = atBottom()
-        if (b != atBottomShown) {
-            atBottomShown = b
-            a.nextBtn.visibility = if (b) View.VISIBLE else View.GONE
-            if (b && auto && a.prefs.autoNext) {
-                applyAuto(false); armResume()
-                a.pageHandler.postDelayed({ if (resumeAuto) goNext() }, 1200)
-            }
-        }
-    }
-
-    // ---- 다음화 ----
-    var lastNextAt = 0L
-
-    fun goNext() {
-        if (System.currentTimeMillis() - lastNextAt < 3000) return
-        lastNextAt = System.currentTimeMillis()
-        a.nextBtn.visibility = View.GONE
-        a.web.evaluateJavascript("window.__cvNext?window.__cvNext(true):''") { r ->
-            if (r == null || r == "\"\"" || r == "null") {
-                resumeAuto = false
-                Toast.makeText(a, "다음화 없음", Toast.LENGTH_SHORT).show()
-            }
-        }
     }
 
     // ---- 페이지 스크롤 & 경계 멈춤 ----
@@ -214,7 +173,6 @@ class Scroller(private val a: MainActivity) {
         val finalFull = if (a.buttons.editMode) a.bars.full else dir > 0
         val finalH = a.bars.visibleH(finalFull)
         a.bars.showFull(dir > 0)
-        if (dir > 0 && a.prefs.autoNext && atBottom()) { goNext(); return }
         val dist = (finalH * (if (a.prefs.two) a.prefs.pageRatio2 else a.prefs.pageRatio) / 100f).toInt() * dir
         if (!a.prefs.snapImg) { animateScroll(dist); onDecided?.invoke(1f, a.prefs.smoothMs); return }
         val info = snapInfo
@@ -289,6 +247,7 @@ class Scroller(private val a: MainActivity) {
                 acc += a.prefs.autoSpeed * ramp * (t - last) / 1e9f
                 val d = acc.toInt()
                 if (d != 0) { a.web.scrollBy(0, d); acc -= d }
+                if (atBottom()) { applyAuto(false); return }
             }
             last = t
             Choreographer.getInstance().postFrameCallback(this)
@@ -298,11 +257,7 @@ class Scroller(private val a: MainActivity) {
     val pageAutoRun = object : Runnable {
         override fun run() {
             if (!auto || human.running) return // [테스트 자동넘김]
-            if (atBottom()) {
-                applyAuto(false)
-                if (a.prefs.autoNext) { armResume(); goNext() }
-                return
-            }
+            if (atBottom()) { applyAuto(false); return }
             pageScroll(1) { ratio, ms ->
                 val maxW = a.prefs.autoWait * 100L
                 val minW = minOf(a.prefs.autoWaitMin * 100L, maxW)

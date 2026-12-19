@@ -65,10 +65,6 @@ class Bars(private val a: MainActivity) {
                 val bm = bottom + (16 * a.density).toInt()
                 if (it.bottomMargin != bm || it.rightMargin != right) { it.bottomMargin = bm; it.rightMargin = right; a.track.layoutParams = it }
             }
-            (a.nextBtn.layoutParams as FrameLayout.LayoutParams).let {
-                val nb = bottom + (24 * a.density).toInt()
-                if (it.bottomMargin != nb) { it.bottomMargin = nb; a.nextBtn.layoutParams = it }
-            }
             a.findViewById<View>(R.id.noticeView).let { nv ->
                 (nv.layoutParams as FrameLayout.LayoutParams).let {
                     val nb = bottom + (96 * a.density).toInt()
@@ -207,7 +203,7 @@ class Bars(private val a: MainActivity) {
                     downRawX = e.rawX; downRawY = e.rawY; lastRawY = e.rawY; lastDy = 0f
                     draggingBar = false; barMoved = false
                     barH = menuHeightPx(applyPadding = !full).coerceAtLeast(1).toFloat()
-                    a.reader.touching = true; a.reader.resumeAuto = false; a.reader.pageAnim?.cancel(); if (a.reader.auto && !a.reader.human.touchDown()) a.reader.applyAuto(false) // [테스트 자동넘김] 손 대면 잠깐 멈춤
+                    a.reader.touching = true; a.reader.pageAnim?.cancel(); if (a.reader.auto && !a.reader.human.touchDown()) a.reader.applyAuto(false) // [테스트 자동넘김] 손 대면 잠깐 멈춤
                 }
                 MotionEvent.ACTION_MOVE -> {
                     vt?.addMovement(rawEv)

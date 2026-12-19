@@ -76,7 +76,6 @@ class ReadHistory(private val a: MainActivity) {
         val key = if (pr != null) ViewerStore.norm(pr.first) + "|" + pr.second else "u|" + url.substringBefore('#')
         if (key == curKey) return
         curKey = key; saving = false
-        if (a.reader.resumeAuto) { a.reader.resumeAuto = false; a.pageHandler.postDelayed({ a.reader.applyAuto(true) }, a.prefs.nextWait * 100L) }
         if (pr != null) {
             val (name, ep) = pr
             val normKey = ViewerStore.norm(name)
