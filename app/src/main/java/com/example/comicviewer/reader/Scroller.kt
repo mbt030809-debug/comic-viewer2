@@ -13,6 +13,7 @@ import android.widget.Toast
 import com.example.comicviewer.MainActivity
 import com.example.comicviewer.R
 import com.example.comicviewer.domain.SnapEngine
+import com.example.comicviewer.domain.WebScripts
 import kotlin.math.abs
 
 /**
@@ -223,7 +224,7 @@ class Scroller(private val a: MainActivity) {
 
     fun scheduleAnalysis() {
         if (!a.prefs.snapImg || a.web.progress < 100) return
-        a.web.evaluateJavascript("window.__cvImgs?window.__cvImgs():''") { r ->
+        a.web.evaluateJavascript(WebScripts.IMGS_QUERY) { r ->
             val p = SnapEngine.parseImgs(r) ?: return@evaluateJavascript
             snapInfo = p; snapInfoAt = System.currentTimeMillis()
             val h = a.web.height / a.density; val cur = a.web.scrollY / a.density

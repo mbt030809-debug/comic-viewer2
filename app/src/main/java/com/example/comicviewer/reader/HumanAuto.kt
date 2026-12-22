@@ -10,6 +10,7 @@ import android.view.Choreographer
 import android.view.animation.DecelerateInterpolator
 import com.example.comicviewer.MainActivity
 import com.example.comicviewer.domain.SnapEngine
+import com.example.comicviewer.domain.WebScripts
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -93,7 +94,7 @@ class HumanAuto(private val a: MainActivity) {
     private fun refresh(then: () -> Unit) {
         val g = gen
         if (parsed != null && System.currentTimeMillis() - parsedAt < 1500) { then(); return }
-        a.web.evaluateJavascript("window.__cvImgs?window.__cvImgs():''") { r ->
+        a.web.evaluateJavascript(WebScripts.IMGS_QUERY) { r ->
             SnapEngine.parseImgs(r)?.let { p ->
                 parsed = p; parsedAt = System.currentTimeMillis()
                 val c = cur(); val vh = viewH(); val url = a.web.url ?: ""
@@ -292,7 +293,7 @@ class HumanAuto(private val a: MainActivity) {
             }
         }
         if (parsed != null && now - parsedAt < 10_000) use()
-        else a.web.evaluateJavascript("window.__cvImgs?window.__cvImgs():''") { r ->
+        else a.web.evaluateJavascript(WebScripts.IMGS_QUERY) { r ->
             SnapEngine.parseImgs(r)?.let { parsed = it; parsedAt = System.currentTimeMillis() }
             if (g == gen) use()
         }

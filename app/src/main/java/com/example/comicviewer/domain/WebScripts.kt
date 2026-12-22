@@ -39,6 +39,18 @@ var s=i.currentSrc||i.src;if(!s||(i.complete&&i.naturalWidth))return;var h=new U
 if(h!==D&&h.slice(-D.length-1)!=='.'+D)return;var o=i.getAttribute('src');if(o==null)return;i.setAttribute('src','');i.setAttribute('src',o)}catch(e){}})})(""" +
         org.json.JSONObject.quote(domain) + ")"
 
+    /**
+     * 그림 위치 목록 읽기(경계 멈춤·자동넘김). 두쪽 보기·광고 규칙 스크립트가 들어가 있으면 그 __cvImgs를 쓰고,
+     * 없으면(한쪽 보기 + 이 사이트 광고 규칙 없음) 같은 기준으로 여기서 바로 잰다. 주입 여부와 상관없이 항상 결과가 나온다.
+     */
+    const val IMGS_QUERY = """(function(){if(window.__cvImgs)return window.__cvImgs();
+var y=window.scrollY,W=window.innerWidth*0.6,out=[],blk=[];
+[].forEach.call(document.querySelectorAll('img,iframe,canvas,video'),function(e){if(e.closest('.cv-keep'))return;var q=e.getBoundingClientRect();
+ if(e.tagName=='IMG'){var w=e.naturalWidth,h=e.naturalHeight;
+  if(w>=350&&h>=100&&w/h<=8&&q.width>=W){if(q.height>0)out.push({s:e.currentSrc||e.src,t:q.top+y,h:q.height});return}}
+ if(q.height>=10&&q.width>0)blk.push({t:q.top+y,h:q.height})});
+out.sort(function(a,b){return a.t-b.t});return JSON.stringify({imgs:out,blk:blk})})()"""
+
     fun buildMainScript(two: Boolean, rtl: Boolean, gap: Int): String =
         SCRIPT.replace("__TWO__", "$two").replace("__RTL__", "$rtl").replace("__GAP__", "$gap")
 
