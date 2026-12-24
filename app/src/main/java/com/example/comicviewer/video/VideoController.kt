@@ -91,6 +91,7 @@ class VideoController(
             { sp -> prefs.videoSeekSec = sp })
         l.setWeb(view)
         l.onHold = { exit() }
+        l.onAskPos = { web.evaluateJavascript(VideoScripts.ASK_POS, null) }
         l.setAppMode(app)
         l.onPlayerMode = { on -> prefs.videoApp = on; switchPlayer(l, on) }
         layer = l
@@ -364,6 +365,9 @@ class VideoController(
     private fun reopen() {
         web.evaluateJavascript(VideoScripts.VIDEO_PICK + ";window.__cvWantFs=2;") { tapAt(1f, 1f) }
     }
+
+    /** 웹 영상이 알린 재생 위치·길이(초): 탐색 스와이프 재생바에 표시 */
+    fun onWebPos(t: Double, dur: Double) { if (t.isFinite() && dur.isFinite()) layer?.setWebPos(t, dur) }
 
     fun seek(sec: Int) {
         native?.let { it.seekBy(sec); return }

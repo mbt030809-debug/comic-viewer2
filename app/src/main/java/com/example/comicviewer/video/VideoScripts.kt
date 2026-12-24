@@ -98,6 +98,7 @@ window.addEventListener('message',function(e){var d=e.data;if(!d||!d.__cv)return
    if(d.play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}}})}
  else if(d.__cv=='unhold'){window.__cvHold=0;all(function(v){v.__cvPaused=0})}
  else if(d.__cv=='solo'){all(function(v){if(v.__cvId!==d.id&&!v.paused){try{v.pause()}catch(x){}}})}
+ else if(d.__cv=='pos'){var S=window.__cvS,b=B();if(S&&S.v&&document.contains(S.v)&&b&&b.videoPos)b.videoPos(S.v.currentTime||0,isFinite(S.v.duration)?S.v.duration:0)}
  else if(d.__cv=='seek'){var m=null,ms=0;all(function(v){var s=v.clientWidth*v.clientHeight;if(s>ms){ms=s;m=v}});
   if(m){try{m.currentTime=Math.max(0,m.currentTime+d.d)}catch(x){}}}
  bc(d)});
@@ -243,6 +244,9 @@ $FS_V
 if(!v)return;if($t>=0)v.currentTime=$t;window.__cvTap=Date.now();
 if($play){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(x){}}
 })()"""
+
+    /** 전체화면 영상의 재생 위치·길이를 묻는다. 그 영상이 든 프레임이 __cvBridge.videoPos로 답한다 */
+    const val ASK_POS = "window.postMessage({__cv:'pos'},'*')"
 
     fun videoSeek(sec: Int) = """(function(){
 $FS_V

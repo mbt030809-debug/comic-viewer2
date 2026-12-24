@@ -51,13 +51,36 @@ class VideoLayer(
         background = android.graphics.drawable.GradientDrawable().apply { setColor(0xB0000000.toInt()); cornerRadius = 14 * d }
         val pad = (16 * d).toInt(); setPadding(pad, pad, pad, pad)
         addView(label)
-        addView(hBar, android.widget.LinearLayout.LayoutParams((220 * d).toInt(), (24 * d).toInt()).apply { topMargin = (10 * d).toInt() })
+        addView(hBar, android.widget.LinearLayout.LayoutParams((280 * d).toInt(), (24 * d).toInt()).apply { topMargin = (10 * d).toInt() })
         addView(vBar, android.widget.LinearLayout.LayoutParams((24 * d).toInt(), (160 * d).toInt()).apply { topMargin = (10 * d).toInt() })
         visibility = GONE
     }
     private var downX = 0f; private var downY = 0f
     private var mode = 0 // 0=없음 1=탐색 2=밝기 3=음량
     private var sec = 0
+    /** 탐색 스냅: 처음 누른 자리에서 이 거리 안이면 지금 위치에 달라붙고, 손을 떼도 이동하지 않는다 */
+    private val snapPx = 24 * d
+    private var seekX = 0f
+    private var snapped = true
+    /** 웹 플레이어의 재생 위치를 페이지에 묻는다(답은 [setWebPos]로 옴) */
+    var onAskPos: (() -> Unit)? = null
+    private var webNow = -1L; private var webDur = 0L
+    /** 탐색 중에는 손가락이 멈춰 있어도 지금 위치를 갱신한다 */
+    private val seekTick = object : Runnable {
+        override fun run() {
+            if (mode != 1) return
+            if (player == null) onAskPos?.invoke()
+            showSeek()
+            postDelayed(this, 500)
+        }
+    }
+
+    /** 웹 플레이어의 재생 위치·길이(초). 길이를 모르면(라이브 등) 0 */
+    fun setWebPos(t: Double, dur: Double) {
+        if (mode != 1 || player != null) return
+        webNow = (t * 1000).toLong(); webDur = (dur * 1000).toLong()
+        showSeek()
+    }
     private var startBright = 0f; private var startVol = 0
 
     private val fitNames = arrayOf("가로", "세로", "전체")
@@ -209,7 +232,7 @@ class VideoLayer(
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(tick); removeCallbacks(hideRun); removeCallbacks(holdRun)
+        removeCallbacks(tick); removeCallbacks(seekTick); removeCallbacks(hideRun); removeCallbacks(holdRun)
         super.onDetachedFromWindow()
     }
 
@@ -262,14 +285,38 @@ class VideoLayer(
         return super.dispatchTouchEvent(e)
     }
 
-    private fun secFor(dx: Float) = if (width <= 0) 0 else (dx / width * seekSec).toInt()
+    /** 스냅 구간을 벗어난 거리만 초로 바꾼다(구간을 나올 때 갑자기 건너뛰지 않게) */
+    private fun secFor(dx: Float): Int {
+        if (width <= 0 || abs(dx) <= snapPx) return 0
+        return ((if (dx > 0) dx - snapPx else dx + snapPx) / width * seekSec).toInt()
+    }
+
+    /** 탐색 표시: 지금 위치(노란 눈금)와 손을 떼면 갈 위치(흰 점). 스냅되면 취소 표시 */
+    private fun showSeek() {
+        sec = secFor(seekX - downX)
+        val snap = sec == 0
+        if (snap && !snapped) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        snapped = snap
+        val t = when { sec > 0 -> "▶ 앞으로 ${sec}초"; sec < 0 -> "◀ 뒤로 ${-sec}초"; else -> "취소" }
+        val p = player
+        val dur = if (p != null) durMs() ?: 0L else webDur
+        val pos = p?.currentPosition ?: webNow
+        if (dur <= 0 || pos < 0) { show(t); return }
+        val now = pos.coerceIn(0, dur)
+        val to = (now + sec * 1000L).coerceIn(0, dur)
+        val times = if (snap) "지금 ${fmt(now)} / ${fmt(dur)}" else "${fmt(now)} → ${fmt(to)} / ${fmt(dur)}"
+        show("$t\n$times", to.toFloat() / dur, now.toFloat() / dur, false)
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; mode = 0 }
             MotionEvent.ACTION_MOVE -> if (mode == 0 && e.pointerCount == 1 && !tapOnUi) {
                 val dx = e.x - downX; val dy = e.y - downY
-                if (abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) mode = 1
+                if (abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) {
+                    mode = 1; seekX = e.x; snapped = true; webNow = -1L; webDur = 0L
+                    removeCallbacks(seekTick); seekTick.run()
+                }
                 else if (abs(dy) > slop * 2 && abs(dy) > abs(dx) * 1.5f) {
                     mode = if (downX < width / 2f) 2 else 3
                     val cur = win.attributes.screenBrightness
@@ -284,16 +331,7 @@ class VideoLayer(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> when (mode) {
-                1 -> {
-                    sec = secFor(e.x - downX)
-                    val t = when { sec > 0 -> "▶ 앞으로 ${sec}초"; sec < 0 -> "◀ 뒤로 ${-sec}초"; else -> "0초" }
-                    val p = player; val dur = durMs()
-                    if (p != null && dur != null && dur > 0) {
-                        val now = p.currentPosition.coerceIn(0, dur)
-                        val to = (now + sec * 1000L).coerceIn(0, dur)
-                        show("$t\n${fmt(now)} → ${fmt(to)} / ${fmt(dur)}", to.toFloat() / dur, now.toFloat() / dur, false)
-                    } else show(t)
-                }
+                1 -> { seekX = e.x; showSeek() }
                 2 -> if (height > 0) {
                     val v = (startBright + (downY - e.y) / height * 1.2f).coerceIn(0.02f, 1f)
                     win.attributes = win.attributes.apply { screenBrightness = v }
@@ -321,11 +359,12 @@ class VideoLayer(
         vBar.visibility = if (frac != null && vertical) VISIBLE else GONE
         if (frac != null) (if (vertical) vBar else hBar).set(frac, from)
     }
-    private fun reset() { mode = 0; sec = 0; hud.visibility = GONE }
+    private fun reset() { mode = 0; sec = 0; removeCallbacks(seekTick); hud.visibility = GONE }
 }
 
 /**
  * 스와이프 수준 바: 회색 길 + 흰 채움 + 지금 값의 흰 점, 시작 값은 노란 눈금.
+ * 가로(탐색)는 지금 위치까지 흰색, 지금 위치와 갈 위치 사이는 노란색으로 채운다.
  * 가로는 왼쪽 → 오른쪽, 세로는 아래 → 위가 커지는 쪽
  */
 private class LevelBar(c: Context, private val vertical: Boolean) : android.view.View(c) {
@@ -348,7 +387,9 @@ private class LevelBar(c: Context, private val vertical: Boolean) : android.view
             else cv.drawRoundRect(lo, mid - th / 2, hi, mid + th / 2, th / 2, th / 2, paint)
         }
         seg(0f, 1f, 0x55FFFFFF)
-        seg(0f, value, Color.WHITE)
+        val start = from
+        if (vertical || start == null) seg(0f, value, Color.WHITE)
+        else { seg(0f, minOf(start, value), Color.WHITE); if (start != value) seg(start, value, 0xFFFFC107.toInt()) }
         from?.let { f ->
             paint.color = 0xFFFFC107.toInt(); val w = 1.5f * d; val h = 10 * d; val p = at(f)
             if (vertical) cv.drawRect(mid - h, p - w, mid + h, p + w, paint) else cv.drawRect(p - w, mid - h, p + w, mid + h, paint)

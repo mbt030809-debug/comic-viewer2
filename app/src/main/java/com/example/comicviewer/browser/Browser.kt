@@ -136,6 +136,8 @@ class Browser(private val a: MainActivity) {
             @JavascriptInterface
             fun videoTime(t: Double) { catcher.lastTime = t; catcher.lastTimeAt = SystemClock.uptimeMillis() }
             @JavascriptInterface
+            fun videoPos(t: Double, dur: Double) { if (shown()) a.runOnUiThread { a.video.onWebPos(t, dur) } }
+            @JavascriptInterface
             fun toggleMenu() {
                 if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
             }
