@@ -26,9 +26,11 @@ import com.example.comicviewer.R
 import com.example.comicviewer.data.AdHosts
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.BypassProxy
+import com.example.comicviewer.domain.NavGuard
 import com.example.comicviewer.domain.WebScripts
 import com.example.comicviewer.video.StreamCatcher
 import com.example.comicviewer.video.VideoScripts
+import java.util.WeakHashMap
 
 /**
  * [browser] 웹뷰 자체: 설정, 앱↔페이지 연결(__cvBridge), 페이지 이벤트(시작·끝·오류)를 각 기능에 전달,
@@ -39,7 +41,7 @@ class Browser(private val a: MainActivity) {
 
     private val bypassReload = Runnable {
         val u = lastNavUrl
-        if (a.web.url?.contains("warning.or.kr") == true && u != null) a.web.loadUrl(u) else a.web.reload()
+        if (a.web.url?.contains("warning.or.kr") == true && u != null) load(a.web, u) else a.web.reload()
     }
 
     private val BLOCK_ERRORS = intArrayOf(
@@ -75,6 +77,15 @@ class Browser(private val a: MainActivity) {
 
     private var lastVisit: String? = null
 
+    /** 페이지가 시작한 이동이 진행 중인 웹 화면. 이 이동에서 이어진 서버 이동(redirect)만 다른 사이트인지 검사한다 */
+    private val pageNav = WeakHashMap<WebView, Boolean>()
+
+    /** 앱(주소창 등)이 시작하는 이동. 여기서 이어진 서버 이동은 막지 않는다 */
+    fun load(w: WebView, u: String) {
+        pageNav.remove(w)
+        w.loadUrl(u)
+    }
+
     var adBlockMode = false
 
     /** 광고 숨김·차단 규칙을 문서 시작 시점에 적용하는 스크립트(한 번만 만든다) */
@@ -87,6 +98,7 @@ class Browser(private val a: MainActivity) {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     fun setupWebView(w: WebView, tabId: Long, catcher: StreamCatcher) {
         var earlyAdInjected = false
+        var pageHost: String? = null // 지금 열려 있는 페이지의 호스트
         fun shown() = w === a.web // 지금 화면에 보이는 탭인지(가려진 탭은 자기 탭 기록만 고치고 화면 기능은 건드리지 않음)
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
@@ -189,6 +201,8 @@ class Browser(private val a: MainActivity) {
                 for (i in 1..8) a.pageHandler.postDelayed({ a.history.checkTitle() }, 1000L * i)
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
+                pageHost = Uri.parse(u).host
+                pageNav.remove(v)
                 syncUrl(u, tabId, shown())
             }
             override fun onPageFinished(v: WebView, u: String) {
@@ -220,7 +234,12 @@ class Browser(private val a: MainActivity) {
             }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val s = r.url.scheme
-                return s != "http" && s != "https"
+                if (s != "http" && s != "https") return true
+                if (!r.isForMainFrame) return false
+                if (r.isRedirect && pageNav[v] != true) return false // 주소창·뒤로 가기에서 이어진 서버 이동
+                if (a.prefs.blockRedirect && NavGuard.shouldBlock(pageHost, r.url.host)) return true
+                pageNav[v] = true
+                return false
             }
         }
         a.bars.attachDrag(w)

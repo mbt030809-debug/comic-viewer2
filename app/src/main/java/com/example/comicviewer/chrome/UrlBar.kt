@@ -106,7 +106,7 @@ class UrlBar(private val a: MainActivity) {
         (a.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
         showUrl(u)
         a.web.stopLoading()
-        a.web.loadUrl(u)
+        a.browser.load(a.web, u)
     }
 
     fun showLoad(p: Int) {

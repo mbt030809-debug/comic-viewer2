@@ -62,6 +62,11 @@ class AppPrefs(context: Context) {
         get() = raw.getBoolean("bypass", true)
         set(v) = raw.edit().putBoolean("bypass", v).apply()
 
+    /** 페이지가 다른 사이트로 보내는 이동·팝업을 알림 없이 막는다 */
+    var blockRedirect: Boolean
+        get() = raw.getBoolean("blockRedirect", true)
+        set(v) = raw.edit().putBoolean("blockRedirect", v).apply()
+
     var autoPageMode: Boolean
         get() = raw.getBoolean("autoPage", false)
         set(v) = raw.edit().putBoolean("autoPage", v).apply()
