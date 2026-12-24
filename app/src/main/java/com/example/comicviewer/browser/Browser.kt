@@ -77,7 +77,7 @@ class Browser(private val a: MainActivity) {
 
     private var lastVisit: String? = null
 
-    /** 페이지가 시작한 이동이 진행 중인 웹 화면. 이 이동에서 이어진 서버 이동(redirect)만 다른 사이트인지 검사한다 */
+    /** 사용자가 누르지 않고 페이지가 시작한 이동이 진행 중인 웹 화면. 이 이동에서 이어진 서버 이동(redirect)만 다른 사이트인지 검사한다 */
     private val pageNav = WeakHashMap<WebView, Boolean>()
 
     /** 앱(주소창 등)이 시작하는 이동. 여기서 이어진 서버 이동은 막지 않는다 */
@@ -236,7 +236,9 @@ class Browser(private val a: MainActivity) {
                 val s = r.url.scheme
                 if (s != "http" && s != "https") return true
                 if (!r.isForMainFrame) return false
-                if (r.isRedirect && pageNav[v] != true) return false // 주소창·뒤로 가기에서 이어진 서버 이동
+                if (r.isRedirect && pageNav[v] != true) return false // 주소창·뒤로 가기·누른 이동에서 이어진 서버 이동
+                // 사용자가 누른 이동·팝업은 허용. 표시를 지워 여기서 이어진 서버 이동도 막지 않게 한다
+                if (r.hasGesture()) { pageNav.remove(v); return false }
                 if (a.prefs.blockRedirect && NavGuard.shouldBlock(pageHost, r.url.host)) return true
                 pageNav[v] = true
                 return false
