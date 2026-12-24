@@ -94,15 +94,8 @@ class UrlBar(private val a: MainActivity) {
     fun go(raw: String) {
         input.dismissDropDown()
         input.clearFocus()
-        var u = raw.trim(); if (u.isEmpty()) return
-        val hasScheme = u.contains("://")
-        val validWebScheme = u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)
-        if (!hasScheme) {
-            u = if (u.contains(".") && !u.contains(" ") && !u.startsWith(".") && !u.endsWith(".")) "https://$u"
-            else "https://www.google.com/search?q=" + URLEncoder.encode(u, "utf-8")
-        } else if (!validWebScheme || u.substringAfter("://").substringBefore('/').isBlank()) {
-            u = "https://www.google.com/search?q=" + URLEncoder.encode(u, "utf-8")
-        }
+        val t = raw.trim(); if (t.isEmpty()) return
+        val u = resolve(t)
         (a.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
         showUrl(u)
         a.web.stopLoading()
@@ -119,6 +112,27 @@ class UrlBar(private val a: MainActivity) {
             f.animate().scaleX(1f).setDuration(120).withEndAction {
                 f.animate().alpha(0f).setDuration(220).withEndAction { f.scaleX = 0f }.start()
             }.start()
+        }
+    }
+
+    private companion object {
+        /** 맨 앞에 있는 스킴만(example.com/go?u=https://… 의 뒤쪽 :// 는 스킴이 아님) */
+        val RE_SCHEME = Regex("^[A-Za-z0-9+.-]*://")
+        /** 점이 든 호스트로 시작하는지 */
+        val RE_HOST = Regex("^[^\\s/?#:]+\\.[^\\s/?#:]+(:\\d+)?([/?#]|$)")
+
+        /** 입력한 글 → 열 주소. 주소가 아니면 구글 검색 */
+        fun resolve(t: String): String {
+            val isUrl = if (RE_SCHEME.containsMatchIn(t)) {
+                val web = t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true)
+                if (web && t.substringAfter("://").substringBefore('/').isNotBlank()) return t
+                false
+            } else {
+                t.contains(".") && !t.contains(" ") && !t.startsWith(".") && !t.endsWith(".") &&
+                    // 중간에 :// 가 있으면 "글https://주소"일 수 있어 앞부분이 호스트 모양일 때만 주소로 본다
+                    (!t.contains("://") || RE_HOST.containsMatchIn(t))
+            }
+            return if (isUrl) "https://$t" else "https://www.google.com/search?q=" + URLEncoder.encode(t, "utf-8")
         }
     }
 }

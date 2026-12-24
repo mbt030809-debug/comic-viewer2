@@ -1,74 +1,23 @@
 package com.example.comicviewer
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
-import android.view.Choreographer
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewConfiguration
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.PathInterpolator
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.Uri
-import android.net.http.SslError
 import android.webkit.CookieManager
 import com.example.comicviewer.video.StreamCatcher
 import com.example.comicviewer.video.VideoController
-import com.example.comicviewer.video.VideoScripts
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
-import android.webkit.JavascriptInterface
-import android.webkit.SslErrorHandler
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.AutoCompleteTextView
-import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.Filter
-import android.widget.Filterable
-import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
 import com.example.comicviewer.browser.Browser
 import com.example.comicviewer.browser.TabWebs
 import com.example.comicviewer.chrome.Bars
@@ -83,17 +32,10 @@ import com.example.comicviewer.data.TabStore
 import com.example.comicviewer.data.ViewerStore
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.BypassProxy
-import com.example.comicviewer.domain.SnapEngine
 import com.example.comicviewer.domain.UpdateManager
 import com.example.comicviewer.domain.WebScripts
 import com.example.comicviewer.ui.RegionEditor
 import com.example.comicviewer.ui.Sheets
-import com.example.comicviewer.ui.col
-import com.example.comicviewer.ui.dp
-import java.io.ByteArrayInputStream
-import java.net.URLEncoder
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** 웹툰 전용 브라우저 메인 액티비티 (뷰어 코디네이터) */
 class MainActivity : Activity() {
@@ -192,12 +134,40 @@ class MainActivity : Activity() {
         }
 
         updater.check()
-        val shared = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT)
-        val initialTab = if (!shared.isNullOrBlank()) tabStore.add(shared) else tabStore.ensureInitial(prefs.lastUrl ?: "https://www.google.com")
+        // 공유 주소는 처음 만들 때만 연다. 화면이 다시 만들어지거나 최근 앱에서 돌아온 때의 인텐트는 이미 연 것
+        val fresh = b == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        val shared = if (fresh) sharedUrl(intent) else null
+        val initialTab = if (shared != null) tabStore.add(shared) else tabStore.ensureInitial(prefs.lastUrl ?: "https://www.google.com")
         tabs.render()
         webs.attachFirst(initialTab.id)
         urlBar.go(initialTab.url)
     }
+
+    /** 이미 떠 있는 화면으로 온 공유·링크: 새 탭으로 연다 */
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        setIntent(i)
+        val shared = sharedUrl(i) ?: return // 아이콘으로 다시 연 때 등
+        activeDialog?.dismiss()
+        activeDialog = null
+        closeRegionEditor()
+        val t = tabStore.add(shared)
+        tabs.render()
+        webs.show(t.id)
+    }
+
+    /** 링크 주소, 또는 공유 글에 든 첫 http(s) 주소(없으면 글 그대로: 주소창 규칙에 따라 검색) */
+    private fun sharedUrl(i: Intent?): String? {
+        i?.dataString?.let { if (it.isNotBlank()) return it }
+        val text = i?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        var u = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE).find(text)?.value ?: return text
+        // 문장 부호와 짝 없는 닫는 괄호는 주소가 아니라 글의 일부
+        while (u.last() in ".,;:!?'”’」』…" || (u.last() == ')' && u.count { it == ')' } > u.count { it == '(' })) u = u.dropLast(1)
+        return u
+    }
+
+    internal fun closeRegionEditor() = regionEditor.close()
 
     private fun setupToolbarButtons() {
         findViewById<View>(R.id.backBtn).setOnClickListener { if (web.canGoBack()) web.goBack() }
@@ -229,10 +199,11 @@ class MainActivity : Activity() {
 
     internal var catcher = StreamCatcher()  // 보이는 탭의 것(탭마다 따로, [TabWebs]가 바꿈)
     internal lateinit var video: VideoController
+    internal var foreground = false; private set // onResume ~ onPause
 
     override fun onDestroy() {
         video.exit()
-        reader.tickRunnable?.let { track.removeCallbacks(it) }
+        reader.stopTick()
         activeDialog?.dismiss()
         activeDialog = null
         regionEditor.close()
@@ -256,6 +227,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        foreground = false
+        reader.stopTick()
         reader.calmSeconds = 0
         browser.syncUrl(web.url)
         reader.touching = false
@@ -270,8 +243,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
+        video.resume()
         web.onResume()
         webs.onResume()
+        reader.startTick()
     }
 
     @Deprecated("")
@@ -281,7 +257,8 @@ class MainActivity : Activity() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
-    override fun onKeyDown(k: Int, e: KeyEvent): Boolean = if (!prefs.volScroll) super.onKeyDown(k, e) else when (k) {
+    // 영상 전체화면에서는 음량 버튼을 시스템에 넘긴다(소리 조절)
+    override fun onKeyDown(k: Int, e: KeyEvent): Boolean = if (!prefs.volScroll || video.isShowing) super.onKeyDown(k, e) else when (k) {
         KeyEvent.KEYCODE_VOLUME_DOWN -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.pageScroll(1); true }
         KeyEvent.KEYCODE_VOLUME_UP -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.pageScroll(-1); true }
         else -> super.onKeyDown(k, e)

@@ -1,14 +1,17 @@
 package com.example.comicviewer.browser
 
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -22,7 +25,6 @@ import android.widget.Toast
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.comicviewer.MainActivity
-import com.example.comicviewer.R
 import com.example.comicviewer.data.AdHosts
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.BypassProxy
@@ -83,6 +85,7 @@ class Browser(private val a: MainActivity) {
     /** 앱(주소창 등)이 시작하는 이동. 여기서 이어진 서버 이동은 막지 않는다 */
     fun load(w: WebView, u: String) {
         pageNav.remove(w)
+        a.webs.onLoad(w)
         w.loadUrl(u)
     }
 
@@ -99,6 +102,8 @@ class Browser(private val a: MainActivity) {
     fun setupWebView(w: WebView, tabId: Long, catcher: StreamCatcher) {
         var earlyAdInjected = false
         var pageHost: String? = null // 지금 열려 있는 페이지의 호스트
+        var pageAuthority: String? = null // 지금 열려 있는 페이지의 호스트:포트(페이지의 location.host와 같은 형식)
+        var waitingRules: Triple<String, String, Long>? = null // 페이지가 바뀐 것보다 먼저 온 규칙(호스트, 목록, 받은 시각)
         fun shown() = w === a.web // 지금 화면에 보이는 탭인지(가려진 탭은 자기 탭 기록만 고치고 화면 기능은 건드리지 않음)
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
@@ -118,13 +123,18 @@ class Browser(private val a: MainActivity) {
         w.addJavascriptInterface(object {
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
-                a.adStore.syncHost(host, urlsJson)
+                // 지금 페이지의 호스트일 때만 받는다(다른 사이트의 차단 목록을 바꾸지 못하게). 문서 시작 때 부르므로
+                // 페이지가 바뀐 알림(doUpdateVisitedHistory)보다 먼저 올 수 있다: 하나만 맡아 뒀다가 그때 호스트가 맞으면 적용
+                a.runOnUiThread {
+                    if (host.equals(pageAuthority, ignoreCase = true)) { waitingRules = null; a.adStore.syncHost(host, urlsJson) }
+                    else waitingRules = Triple(host, urlsJson, SystemClock.uptimeMillis())
+                }
             }
             /** 영상 주소 수집기(MEDIA_HOOK) 알림: kind = hls / dash / file / drm */
             @JavascriptInterface
             fun mediaFound(url: String, kind: String, frame: String) = catcher.onFound(url, kind, frame)
             @JavascriptInterface
-            fun videoTime(t: Double) { catcher.lastTime = t; catcher.lastTimeAt = android.os.SystemClock.uptimeMillis() }
+            fun videoTime(t: Double) { catcher.lastTime = t; catcher.lastTimeAt = SystemClock.uptimeMillis() }
             @JavascriptInterface
             fun toggleMenu() {
                 if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
@@ -201,7 +211,13 @@ class Browser(private val a: MainActivity) {
                 for (i in 1..8) a.pageHandler.postDelayed({ a.history.checkTitle() }, 1000L * i)
             }
             override fun doUpdateVisitedHistory(v: WebView, u: String, isReload: Boolean) {
-                pageHost = Uri.parse(u).host
+                val page = Uri.parse(u)
+                pageHost = page.host
+                pageAuthority = page.encodedAuthority?.substringAfterLast('@')
+                waitingRules?.let { (host, urlsJson, at) ->
+                    if (host.equals(pageAuthority, ignoreCase = true) && SystemClock.uptimeMillis() - at < 10_000) a.adStore.syncHost(host, urlsJson)
+                }
+                waitingRules = null
                 pageNav.remove(v)
                 syncUrl(u, tabId, shown())
             }
@@ -220,6 +236,12 @@ class Browser(private val a: MainActivity) {
                     a.pageHandler.removeCallbacks(a.reader.pageAutoRun)
                     a.pageHandler.postDelayed(a.reader.pageAutoRun, 1500)
                 }
+            }
+            /** 렌더러가 죽음(API 26+). true를 돌려주지 않으면 앱까지 함께 종료된다 */
+            @TargetApi(26)
+            override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {
+                a.webs.onRendererGone(tabId, v)
+                return true
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (e.errorCode in BLOCK_ERRORS && learnBlocked(w, r.url.host, r.isForMainFrame)) return

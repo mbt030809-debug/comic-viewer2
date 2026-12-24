@@ -25,7 +25,7 @@ class Scroller(private val a: MainActivity) {
 
     var pageAnim: ValueAnimator? = null
 
-    var tickRunnable: Runnable? = null
+    private var tickRunnable: Runnable? = null
 
     var auto = false
 
@@ -126,8 +126,12 @@ class Scroller(private val a: MainActivity) {
             }
         }
         tickRunnable = tick
-        a.track.postDelayed(tick, 1000)
     }
+
+    /** 1초 타이머: 앱이 보이는 동안만 돈다(onResume에서 시작, onPause에서 멈춤) */
+    fun startTick() { stopTick(); tickRunnable?.let { a.track.postDelayed(it, 1000) } }
+
+    fun stopTick() { tickRunnable?.let { a.track.removeCallbacks(it) } }
 
     fun updateThumb() {
         val range = a.web.contentHeight * a.density - a.web.height

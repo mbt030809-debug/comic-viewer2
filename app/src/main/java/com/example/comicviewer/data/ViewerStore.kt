@@ -124,8 +124,8 @@ class ViewerStore(private val prefs: SharedPreferences) {
     }
 
     companion object {
-        const val DONE_RATIO = 0.85f
-        private val RE_EP_KO = Regex("(\\d+)\\s*(화|회|편|話|话)")
+        // "2회차 인생"의 회차는 화수가 아니다
+        private val RE_EP_KO = Regex("(\\d+)\\s*(화|회(?!차)|편|話|话)")
         private val RE_EP_EN = Regex("(?i)(?:ep\\.?|episode|chapter|ch\\.?)\\s*(\\d+)")
         private val RE_SPLIT = Regex("\\s*[>|·–—:/«»_]\\s*|\\s-\\s")
         private val RE_NORM = Regex("[\\s\\p{Punct}·]")

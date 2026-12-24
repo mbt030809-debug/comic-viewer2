@@ -189,9 +189,10 @@ class VideoController(
         web.evaluateJavascript(VideoScripts.VIDEO_PAUSE, null)
     }
 
+    /** 웹 영상을 [sec]부터 이어 재생. 앱이 뒤에 있으면 위치만 옮기고 재생하지 않는다 */
     private fun resumeWeb(sec: Double) {
-        web.evaluateJavascript(VideoScripts.framesResume(sec, true), null)
-        web.evaluateJavascript(VideoScripts.videoResume(sec, true), null)
+        web.evaluateJavascript(VideoScripts.framesResume(sec, !background), null)
+        web.evaluateJavascript(VideoScripts.videoResume(sec, !background), null)
     }
 
     /** 층 크기가 최종(원하는 방향, 시스템 바 숨김 반영)으로 자리 잡으면 [go]. 크기 변화가 100ms 멈출 때, 최대 0.9초 */
@@ -369,7 +370,12 @@ class VideoController(
         web.evaluateJavascript(VideoScripts.videoSeek(sec), null)
     }
 
-    fun pause() { native?.player?.pause() }
+    /** 앱이 뒤에 있음: 그동안 준비가 끝나도 재생을 시작하지 않는다(돌아와서 사용자가 눌러 재생) */
+    private var background = false
+
+    fun pause() { background = true; native?.player?.pause() }
+
+    fun resume() { background = false }
 
     /**
      * 전체화면 종료. [fromWeb] = 사이트가 자기 전체화면을 닫음: 앱 플레이어 모드면 앱 플레이어는 그대로 두고 웹 화면만 뺀다.
@@ -519,7 +525,7 @@ class VideoController(
         pending = null
         native = p
         p.player.volume = 1f
-        p.player.playWhenReady = true
+        p.player.playWhenReady = !background
         if (revealed) p.view.post { if (native === p && layer === l) l.showNative() } // 영상 크기 배치가 끝난 다음 프레임에 보이기
         else { l.showNative(); reveal(l) } // 검은 화면 뒤에서 배치는 이미 끝남
         l.setPlayer(p.player)

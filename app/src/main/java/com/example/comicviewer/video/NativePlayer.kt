@@ -5,6 +5,8 @@ import android.view.Gravity
 import android.view.SurfaceView
 import android.webkit.CookieManager
 import android.widget.FrameLayout
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -65,7 +67,10 @@ class NativePlayer(
             .setBufferDurationsMs(30_000, 60_000, 500, 2_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        player = ExoPlayer.Builder(ctx).setLoadControl(load).setMediaSourceFactory(DefaultMediaSourceFactory(src)).build()
+        // 재생을 시작할 때 오디오 포커스를 얻어 다른 앱 소리와 겹치지 않게 하고, 이어폰이 빠지면 멈춘다
+        val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+        player = ExoPlayer.Builder(ctx).setLoadControl(load).setMediaSourceFactory(DefaultMediaSourceFactory(src))
+            .setAudioAttributes(audio, true).setHandleAudioBecomingNoisy(true).build()
         setMaxHeight(maxH)
         val path = url.substringBefore('?').lowercase()
         val item = MediaItem.Builder().setUri(url).apply {
@@ -97,8 +102,7 @@ class NativePlayer(
             }
         })
         player.setMediaItem(item, startMs)
-        player.prepare()
-        player.playWhenReady = true
+        player.prepare() // 재생 시작은 VideoController가 한다(준비 중에 다른 앱 소리를 끊지 않게)
     }
 
     val positionSec get() = player.currentPosition / 1000.0
