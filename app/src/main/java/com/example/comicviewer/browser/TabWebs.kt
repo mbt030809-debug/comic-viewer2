@@ -56,7 +56,7 @@ class TabWebs(private val a: MainActivity) {
         val target = live[tabId]
         if (target?.web === old) return
         a.video.exit()
-        a.history.savePosNow(sync = true)
+        a.history.flushPos()
         a.reader.applyAuto(false)
         live.values.firstOrNull { it.web === old }?.let { l ->
             l.key = a.history.curKey; l.saving = a.history.saving

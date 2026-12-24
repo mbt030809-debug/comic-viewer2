@@ -3,7 +3,9 @@ package com.example.comicviewer.data
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** 웹툰 기록(Series), 읽던 위치(Pos), 북마크 영속화 및 제목/URL 파싱 유틸리티 */
 class ViewerStore(private val prefs: SharedPreferences) {
@@ -20,7 +22,7 @@ class ViewerStore(private val prefs: SharedPreferences) {
         fun copy() = Series(name, key, last, max, eps.toMutableSet(), url, time, base)
     }
 
-    class Pos(
+    data class Pos(
         val key: String,
         val y: Int,
         val ratio: Float,
@@ -28,15 +30,6 @@ class ViewerStore(private val prefs: SharedPreferences) {
         val two: Boolean,
         val sc: Int
     )
-
-    private val posExec = Executors.newSingleThreadExecutor { r ->
-        Thread(r).apply { priority = Thread.MIN_PRIORITY; isDaemon = true }
-    }
-    private val posLock = Any()
-
-    fun shutdown() {
-        posExec.shutdown()
-    }
 
     // ---- 웹툰 기록 ----
     // 제목 확인이 1초마다 기록을 보므로, 저장된 JSON(최대 5000개)을 매번 다시 읽지 않고 메모리에 한 번만 둔다
@@ -78,35 +71,45 @@ class ViewerStore(private val prefs: SharedPreferences) {
     }
 
     // ---- 읽던 위치 ----
-    fun loadPos(): MutableList<Pos> = try {
-        val a = JSONArray(prefs.getString("pos", "[]"))
-        MutableList(a.length()) {
-            val o = a.getJSONObject(it)
-            Pos(o.getString("k"), o.getInt("y"), o.getDouble("r").toFloat(), o.getBoolean("e"), o.optBoolean("t", false), o.optInt("s", 100))
-        }
-    } catch (_: Exception) {
-        mutableListOf()
+    /** 메모리의 목록만 고친다(파일에는 [flushPos]가 쓴다) */
+    fun savePos(pos: Pos) = posExec.execute {
+        val m = posMap ?: parsePos().also { posMap = it }
+        if (m.remove(pos.key) != pos) posDirty = true
+        m[pos.key] = pos // 가장 최근 것이 맨 뒤
+        while (m.size > 3000) m.remove(m.keys.first())
     }
 
-    fun savePos(pos: Pos, sync: Boolean = false) {
-        val job = Runnable {
-            synchronized(posLock) {
-                val l = loadPos()
-                l.removeAll { it.key == pos.key }
-                l.add(pos)
-                while (l.size > 3000) l.removeAt(0)
-                val a = JSONArray()
-                l.forEach {
-                    a.put(
-                        JSONObject()
-                            .put("k", it.key).put("y", it.y).put("r", it.ratio.toDouble())
-                            .put("e", it.exp).put("t", it.two).put("s", it.sc)
-                    )
-                }
-                prefs.edit().putString("pos", a.toString()).apply()
+    /** 바뀐 위치가 있으면 뒤 스레드에서 한 번 쓴다(탭 전환·앱 나가기) */
+    fun flushPos() = posExec.execute {
+        val m = posMap
+        if (m != null && posDirty) {
+            val a = JSONArray()
+            m.values.forEach {
+                a.put(
+                    JSONObject()
+                        .put("k", it.key).put("y", it.y).put("r", it.ratio.toDouble())
+                        .put("e", it.exp).put("t", it.two).put("s", it.sc)
+                )
             }
+            prefs.edit().putString("pos", a.toString()).apply()
+            posDirty = false
         }
-        if (sync || posExec.isShutdown) job.run() else posExec.execute(job)
+    }
+
+    private fun parsePos(): LinkedHashMap<String, Pos> {
+        val m = LinkedHashMap<String, Pos>()
+        try {
+            val a = JSONArray(prefs.getString("pos", "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                val k = o.getString("k")
+                m.remove(k)
+                m[k] = Pos(k, o.getInt("y"), o.getDouble("r").toFloat(), o.getBoolean("e"), o.optBoolean("t", false), o.optInt("s", 100))
+            }
+        } catch (_: Exception) {
+            m.clear()
+        }
+        return m
     }
 
     // ---- 북마크 ----
@@ -124,6 +127,14 @@ class ViewerStore(private val prefs: SharedPreferences) {
     }
 
     companion object {
+        // 읽던 위치 목록은 이 스레드 하나에서만 읽고 고치고 쓴다(맡긴 순서대로 처리되어 늦은 쓰기가 새 값을 덮지 않음).
+        // 화면이 다시 만들어져도 앱에 하나만 둔다. 할 일이 없으면 스레드는 저절로 끝난다
+        private val posExec = ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { r ->
+            Thread(r).apply { priority = Thread.MIN_PRIORITY; isDaemon = true }
+        }.apply { allowCoreThreadTimeOut(true) }
+        private var posMap: LinkedHashMap<String, Pos>? = null // posExec 에서만
+        private var posDirty = false                           // posExec 에서만. 파일에 아직 안 쓴 변경이 있음
+
         // "2회차 인생"의 회차는 화수가 아니다
         private val RE_EP_KO = Regex("(\\d+)\\s*(화|회(?!차)|편|話|话)")
         private val RE_EP_EN = Regex("(?i)(?:ep\\.?|episode|chapter|ch\\.?)\\s*(\\d+)")

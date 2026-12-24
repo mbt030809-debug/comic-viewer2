@@ -95,11 +95,17 @@ var bx=null,anchor=null,anchorTaken=0,anchorDone=0,anchorTries=0,cnt=0,root=null
 // 저장할 주소: 물음표가 있으면 전체 주소(# 뒤는 뺌). AdBlockStore.key 와 같은 규칙
 function key(u){u=u||'';return u.indexOf('?')<0?u:u.split('#')[0]}
 // 전체 주소가 같거나, 물음표 없는 규칙이 물음표 앞부분과 같으면 해당
-function has(l,u){return !!u&&(l.indexOf(key(u))>=0||l.indexOf(u.split('?')[0])>=0)}
+function has(s,u){return !!u&&(s.has(key(u))||s.has(u.split('?')[0]))}
 $AD_CSS_FN
-function rules(){try{var r=JSON.parse(localStorage.getItem('cv_ex')||'{}');r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];if(r.av!==2){r.au=[];r.av=2}return r}catch(e){return {urls:[],idx:[],sels:[],au:[],av:2}}}
+// 저장된 글자(raw)가 그대로면 앞서 푼 규칙(r)·CSS·찾기용 Set(u=urls, a=au)을 다시 쓴다.
+// r을 직접 고치는 곳은 raw를 비우고(저장 전에 오류가 나면 다시 읽게) 같은 Set도 고친 뒤 saveRules를 부른다
+var rc={raw:null,r:null,css:null,u:null,a:null};
+function hold(raw,r){rc.u=new Set(r.urls);rc.a=new Set(r.au);rc.css=null;rc.r=r;rc.raw=raw;return r}
+function rules(){try{var s=localStorage.getItem('cv_ex')||'{}';if(s===rc.raw)return rc.r;
+ var r=JSON.parse(s);r.urls=r.urls||[];r.idx=r.idx||[];r.sels=r.sels||[];if(r.av!==2){r.au=[];r.av=2}r.au=r.au||[];return hold(s,r)}catch(e){return hold(null,{urls:[],idx:[],sels:[],au:[],av:2})}}
+function learn(r,src){rc.raw=null;r.au.push(src);if(r.au.length>100)r.au.shift();rc.a=new Set(r.au)}
 function applyCss(r){try{
- var css=cvAdCss(r||{}),st=document.getElementById('cv-ad-css');
+ var css=rc.css===null?(rc.css=cvAdCss(r)):rc.css,st=document.getElementById('cv-ad-css');
  if(!css){if(st)st.remove();return}
  if(!st){st=document.createElement('style');st.id='cv-ad-css';(document.head||document.documentElement).appendChild(st);}
  if(st.textContent!==css)st.textContent=css;
@@ -107,8 +113,8 @@ function applyCss(r){try{
 function syncUrls(r){try{if(window.__cvBridge&&window.__cvBridge.syncUrls)window.__cvBridge.syncUrls(location.host||'',JSON.stringify(((r&&r.urls)||[]).concat((r&&r.au)||[])))}catch(e){}}
 function before(imgs,i){return imgs.every(function(x){return x.__cvi>=i.__cvi||(x.complete&&!(lazySrc(x)&&x.naturalWidth<2))})}
 function settled(imgs,i){return document.readyState==='complete'&&before(imgs,i)}
-function blk(r,i){var u=i.currentSrc||i.src;return has(r.urls,u)||has(r.au,u)}
-function saveRules(r){try{localStorage.setItem('cv_ex',JSON.stringify(r))}catch(e){}applyCss(r);syncUrls(r)}
+function blk(i){var u=i.currentSrc||i.src;return has(rc.u,u)||has(rc.a,u)}
+function saveRules(r){var s=null;try{var t=JSON.stringify(r);localStorage.setItem('cv_ex',t);s=t}catch(e){}hold(s,r);applyCss(r);syncUrls(r)}
 function big(i){var src=i.currentSrc||i.src;
  if(i.__cvb!==undefined&&i.__cvbs===src)return i.__cvb;
  var w=i.naturalWidth,h=i.naturalHeight;
@@ -178,8 +184,8 @@ function rebuild(){strips.forEach(function(s){s.innerHTML=''});
  [].forEach.call(document.images,function(i){i.__cva=0});tick();}
 var lastScroll=0,lastTick=0,t0=Date.now();
 function fs(){return document.fullscreenElement||document.webkitFullscreenElement}
-// 스크롤 중엔 0.8초 검사를 건너뜀(최대 1.5초에 한 번). 새로 뜬 그림은 load·MutationObserver 검사가 바로 처리
-function tick(){if(fs()||document.readyState==='loading')return;var nw=Date.now();if((root||!o.two)&&nw-lastScroll<300&&nw-lastTick<1500)return;
+// 가려진 탭·앱에선 검사하지 않음(다시 보이면 visibilitychange에서 바로 한 번). 스크롤 중엔 0.8초 검사를 건너뜀(최대 1.5초에 한 번). 새로 뜬 그림은 load·MutationObserver 검사가 바로 처리
+function tick(){if(document.hidden||fs()||document.readyState==='loading')return;var nw=Date.now();if((root||!o.two)&&nw-lastScroll<300&&nw-lastTick<1500)return;
  lastTick=nw;
  try{tick0()}catch(e){window.__cvErr=String(e&&e.message||e);if(!window.__cvErrShown){window.__cvErrShown=1;var d=box('cv-err','bottom:12px;border-color:#FF7A87');d.textContent='두쪽 보기 오류: '+window.__cvErr;setTimeout(function(){d.remove()},8000)}}}
 function tick0(){
@@ -193,17 +199,17 @@ function tick0(){
   else if(o.two&&i.loading=='lazy')i.loading='eager';
  });
  var r=rules();applyCss(r);
- if(!o.two){imgs.forEach(function(i){if(blk(r,i)&&!i.__cvhid){collapse(i);i.__cvhid=1}});
+ if(!o.two){imgs.forEach(function(i){if(blk(i)&&!i.__cvhid){collapse(i);i.__cvhid=1}});
   r.sels.forEach(function(sl){try{[].forEach.call(document.querySelectorAll(sl),function(e){if(e.style.display!=='none')collapse(e)})}catch(x){}})}
  // 위치 규칙으로 지운 광고 이미지(r.au)는 받지 않아 크기를 모르지만, 그 자리를 그대로 차지하는 큰 그림으로 센다(순번 유지)
- var bigs=imgs.filter(function(i){return has(r.au,i.currentSrc||i.src)||big(i)}).sort(function(a,b){return a.__cvi-b.__cvi});
+ var bigs=imgs.filter(function(i){return has(rc.a,i.currentSrc||i.src)||big(i)}).sort(function(a,b){return a.__cvi-b.__cvi});
  var learned=0;
  bigs.forEach(function(i,k){i.__cvk=k;
   var src=key(i.currentSrc||i.src);
   // 위치 규칙에 걸린 광고 이미지 주소를 기억 → 다음부터 요청 자체를 막고 처음부터 숨김(최근 100개).
   // 물음표 붙은 주소는 안 배움(열 때마다 값이 바뀌는 주소가 많아 최근 100개만 채우고 다시 맞지 않음)
-  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&settled(imgs,i)&&src.indexOf('http')==0&&(i.currentSrc||i.src).indexOf('?')<0&&!blk(r,i)){r.au.push(src);if(r.au.length>100)r.au.shift();learned=1}
-  var ex=blk(r,i)||r.idx.indexOf(k)>=0;i.__cvx=ex;
+  if(r.idx.indexOf(k)>=0&&i.naturalWidth&&settled(imgs,i)&&src.indexOf('http')==0&&(i.currentSrc||i.src).indexOf('?')<0&&!blk(i)){learn(r,src);learned=1}
+  var ex=blk(i)||r.idx.indexOf(k)>=0;i.__cvx=ex;
   if(o.two)return;
   if(ex){if(!i.__cvhid){collapse(i);i.__cvhid=1}return}
   if(i.__cvhid){(i.__cvhs||[i]).forEach(function(el){el.style.display=''});i.__cvhid=0;i.__cvbs=null}
@@ -251,7 +257,7 @@ function mkBox(){var W=window.innerWidth,H=window.innerHeight;
    if(w<40){if(!c[1])l=r.right-40;w=40}if(hh<40){if(!c[2])t=r.bottom-40;hh=40}
    setRect(l,t,w,hh)})});}
 function selOf(e){var s=e.id?'#'+CSS.escape(e.id):e.tagName.toLowerCase()+(e.classList.length?'.'+[].map.call(e.classList,CSS.escape).join('.'):'');return s}
-function applyBox(mode){var b=bx.getBoundingClientRect(),r=rules(),hits=[];
+function applyBox(mode){var b=bx.getBoundingClientRect(),r=rules(),hits=[];rc.raw=null;
  [].slice.call(document.images).forEach(function(i){var o2=i;
   if(i.closest('#cv-root')){o2=null;[].forEach.call(document.images,function(x){if(x.__cvi===i.__cvi&&!x.closest('#cv-root'))o2=x});if(o2)o2.__cvsrc=i.__cvsrc}
   if(!o2||o2.closest('.cv-keep'))return;
@@ -260,7 +266,7 @@ function applyBox(mode){var b=bx.getBoundingClientRect(),r=rules(),hits=[];
  var n=0;
  hits.forEach(function(o2){var src=o2.__cvsrc||o2.currentSrc||o2.src;
   if(mode=='pos'&&o2.__cvk!==undefined){if(r.idx.indexOf(o2.__cvk)<0)r.idx.push(o2.__cvk)}
-  else if(!has(r.urls,src))r.urls.push(key(src));n++});
+  else if(!has(rc.u,src)){r.urls.push(key(src));rc.u.add(key(src))}n++});
  if(!n){var cx=b.left+b.width/2,cy=b.top+b.height/2,pst=document.createElement('style'),els,e=null;pst.textContent='*{pointer-events:auto!important}';document.head.appendChild(pst);els=document.elementsFromPoint(cx,cy);pst.remove();
   for(var k=0;k<els.length;k++){var x=els[k];if(x===document.documentElement||x===document.body||x.closest('.cv-keep')||x.closest('#cv-root'))continue;e=x;break}
   if(e){while(e.parentElement&&e.parentElement!==document.body){var pr=e.parentElement.getBoundingClientRect();
@@ -289,10 +295,11 @@ try{
  new MutationObserver(function(){
   if(moPending||document.readyState==='loading')return; // 페이지 읽는 중엔 검사 안 함(첫 화면 늦춤)
   moPending=1;
-  setTimeout(function(){moPending=0;if(!fs())tick0()},250);
+  setTimeout(function(){moPending=0;if(!document.hidden&&!fs())tick0()},250);
  }).observe(document.documentElement,{childList:true,subtree:true});
 }catch(e){}
 try{document.addEventListener('DOMContentLoaded',function(){tick()})}catch(e){}
+try{document.addEventListener('visibilitychange',function(){if(!document.hidden){lastTick=0;tick()}})}catch(e){}
 window.__cvTimer=setInterval(tick,800);tick();
 })()"""
 }

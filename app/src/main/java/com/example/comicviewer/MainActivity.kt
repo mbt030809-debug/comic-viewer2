@@ -16,6 +16,7 @@ import android.view.WindowManager
 import android.webkit.CookieManager
 import com.example.comicviewer.video.StreamCatcher
 import com.example.comicviewer.video.VideoController
+import kotlin.concurrent.thread
 import android.webkit.WebView
 import android.widget.Button
 import com.example.comicviewer.browser.Browser
@@ -79,10 +80,10 @@ class MainActivity : Activity() {
             }
         }
         window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt()))
+        prefs = AppPrefs(this) // 화면(웹뷰)을 만드는 동안 설정 파일을 함께 읽게 먼저 연다
         setContentView(R.layout.activity_main)
         bars.setupEdgeToEdge()
 
-        prefs = AppPrefs(this)
         BypassProxy.init(prefs.raw)
         if (prefs.bypass) BypassProxy.apply(true)
         store = ViewerStore(prefs.raw)
@@ -211,7 +212,6 @@ class MainActivity : Activity() {
         bars.menuAnim?.cancel()
         updater.unregister()
         analyzer.shutdown()
-        store.shutdown()
         reader.applyAuto(false)
         reader.stopHold()
         pageHandler.removeCallbacksAndMessages(null)
@@ -235,9 +235,9 @@ class MainActivity : Activity() {
         reader.applyAuto(false)
         reader.stopHold()
         video.pause()
-        history.savePosNow(sync = true)
+        history.flushPos()
         web.onPause()
-        CookieManager.getInstance().flush()
+        thread(name = "cookie-flush") { runCatching { CookieManager.getInstance().flush() } } // 저장이 끝날 때까지 막으므로 뒤에서
         super.onPause()
     }
 

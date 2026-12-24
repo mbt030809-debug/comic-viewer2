@@ -19,12 +19,32 @@ class TabBar(private val a: MainActivity) {
     private val scroll: HorizontalScrollView by lazy { a.findViewById<HorizontalScrollView>(R.id.tabScroll) }
     private val row: LinearLayout by lazy { a.findViewById<LinearLayout>(R.id.tabRow) }
 
+    private class Chip(val id: Long, val view: View, val label: TextView)
+
+    private val chips = ArrayList<Chip>() // 지금 그려져 있는 칩(탭 순서대로)
+    private var drawnActive = 0L
+    private var drawnUi = 0
+
+    /** 탭 구성(탭·순서·활성 탭)이나 테마가 바뀌면 새로 그리고, 글자만 바뀌면 그 칩의 글자만 고친다 */
     fun render() {
-        row.removeAllViews()
+        val tabs = a.tabStore.tabs
         val activeId = a.tabStore.activeId
-        val multi = a.tabStore.tabs.size > 1
-        var activeChip: View? = null
-        a.tabStore.tabs.forEach { t ->
+        val ui = a.resources.configuration.uiMode
+        if (activeId == drawnActive && ui == drawnUi && tabs.size == chips.size && tabs.indices.all { tabs[it].id == chips[it].id }) {
+            var changed = false
+            tabs.forEachIndexed { i, t ->
+                val s = t.label()
+                if (chips[i].label.text.toString() != s) { chips[i].label.text = s; changed = true }
+            }
+            if (changed) scrollToActive()
+            return
+        }
+        drawnActive = activeId
+        drawnUi = ui
+        chips.clear()
+        row.removeAllViews()
+        val multi = tabs.size > 1
+        tabs.forEach { t ->
             val isAct = t.id == activeId
             val chip = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -55,9 +75,13 @@ class TabBar(private val a: MainActivity) {
                 chip.addView(close, LinearLayout.LayoutParams(a.dp(24), a.dp(24)).apply { marginStart = a.dp(2) })
             }
             row.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, a.dp(24)).apply { marginEnd = a.dp(5) })
-            if (isAct) activeChip = chip
+            chips.add(Chip(t.id, chip, label))
         }
-        activeChip?.let { c -> scroll.post { scroll.smoothScrollTo((c.left - a.dp(24)).coerceAtLeast(0), 0) } }
+        scrollToActive()
+    }
+
+    private fun scrollToActive() {
+        chips.firstOrNull { it.id == drawnActive }?.view?.let { c -> scroll.post { scroll.smoothScrollTo((c.left - a.dp(24)).coerceAtLeast(0), 0) } }
     }
 
     private fun switchTo(id: Long) {

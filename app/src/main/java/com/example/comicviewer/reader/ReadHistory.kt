@@ -92,11 +92,18 @@ class ReadHistory(private val a: MainActivity) {
         saving = true
     }
 
-    fun savePosNow(sync: Boolean = false) {
+    /** 지금 위치까지 담아 파일에 쓴다(탭 전환·앱 나가기). 쓰기는 뒤 스레드에서 한다 */
+    fun flushPos() {
+        savePosNow()
+        a.store.flushPos()
+    }
+
+    /** 지금 위치를 메모리에만 담는다(스크롤이 멈출 때마다 불림) */
+    fun savePosNow() {
         val k = curKey ?: return
         if (!saving || a.web.scrollY <= 0) return
         val y = a.web.scrollY
         val h = (a.web.contentHeight * a.density).coerceAtLeast(1f)
-        a.store.savePos(ViewerStore.Pos(k, y, y / h, a.expanded, a.prefs.two, a.prefs.getImgScale(a.expanded)), sync)
+        a.store.savePos(ViewerStore.Pos(k, y, y / h, a.expanded, a.prefs.two, a.prefs.getImgScale(a.expanded)))
     }
 }

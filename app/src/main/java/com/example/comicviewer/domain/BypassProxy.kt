@@ -61,9 +61,13 @@ object BypassProxy {
 
     @Synchronized private fun persist(h: String, ips: List<InetAddress>) {
         val p = prefs ?: return
-        val o = runCatching { JSONObject(p.getString("dns_cache", null) ?: "{}") }.getOrNull()
-            ?.takeIf { it.length() < 300 } ?: JSONObject()
-        o.put(h, JSONArray(ips.mapNotNull { it.hostAddress }))
+        val saved = runCatching { JSONObject(p.getString("dns_cache", null) ?: "{}") }.getOrNull()
+        val next = ips.mapNotNull { it.hostAddress }
+        // 주소가 그대로면(순서만 다른 것 포함) 쓰지 않는다. 유효 시간은 저장하지 않으므로(불러올 때 늘 만료 상태) 영향 없음
+        val old = saved?.optJSONArray(h)
+        if (old != null && (0 until old.length()).map { old.optString(it) }.toSet() == next.toSet()) return
+        val o = saved?.takeIf { it.length() < 300 } ?: JSONObject()
+        o.put(h, JSONArray(next))
         p.edit().putString("dns_cache", o.toString()).apply()
     }
 

@@ -94,6 +94,9 @@ class Browser(private val a: MainActivity) {
     /** 광고 숨김·차단 규칙을 문서 시작 시점에 적용하는 스크립트(한 번만 만든다) */
     private val adStart by lazy { WebScripts.adStartScript(AdHosts.CSS) }
 
+    /** 문서 시작 스크립트를 지원하는 기기인지. 지원하면 [adStart]는 문서마다 저절로 실행되므로 따로 보내지 않는다 */
+    private val docStart by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) }
+
     /**
      * 웹 화면 하나를 설정한다. 탭마다 따로 부르며, 콜백은 자기 탭([tabId])에만 쓰고
      * 화면에 보이는 웹([MainActivity.web])일 때만 주소창·읽기·영상 등 화면 기능을 건드린다.
@@ -115,8 +118,7 @@ class Browser(private val a: MainActivity) {
             mediaPlaybackRequiresUserGesture = false   // 영상 play()가 탭 없이 바로 시작
         }
         if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-        {
+        if (docStart) {
             WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
             WebViewCompat.addDocumentStartJavaScript(w, adStart, setOf("*"))              // 광고: 첫 그리기 전에 숨김·차단
         }
@@ -164,7 +166,7 @@ class Browser(private val a: MainActivity) {
                 if (shown()) a.urlBar.showLoad(p)
                 if (p >= 20 && !earlyAdInjected) {
                     earlyAdInjected = true
-                    v.evaluateJavascript(adStart, null) // 문서 시작 스크립트 미지원 기기용(지원 기기는 이미 실행돼 그냥 넘어감)
+                    if (!docStart) v.evaluateJavascript(adStart, null)
                     v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 }
             }
@@ -190,7 +192,7 @@ class Browser(private val a: MainActivity) {
             }
             override fun onPageCommitVisible(v: WebView, u: String) {
                 earlyAdInjected = true
-                v.evaluateJavascript(adStart, null) // 문서 시작 스크립트 미지원 기기용(지원 기기는 이미 실행돼 그냥 넘어감)
+                if (!docStart) v.evaluateJavascript(adStart, null)
                 v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
