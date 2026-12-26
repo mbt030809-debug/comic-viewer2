@@ -144,14 +144,14 @@
     <View android:id="@+id/refDot" android:layout_width="8dp" android:layout_height="8dp"
         android:layout_gravity="center" android:background="@drawable/ref_dot" android:visibility="gone" />
 
-    <!-- 마지막으로 본 화 알림 -->
+    <!-- 마지막으로 본 화 · 막은 이동 알림 -->
     <LinearLayout android:id="@+id/noticeView" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:minWidth="300dp" android:layout_gravity="bottom|center_horizontal"
         android:layout_marginStart="16dp" android:layout_marginEnd="16dp" android:layout_marginBottom="110dp"
         android:orientation="horizontal" android:gravity="center_vertical"
         android:paddingStart="14dp" android:paddingEnd="8dp" android:paddingTop="12dp" android:paddingBottom="12dp"
         android:background="@drawable/bg_notice" android:elevation="8dp" android:visibility="gone">
-        <ImageView android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp"
+        <ImageView android:id="@+id/noticeIcon" android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp"
             android:src="@drawable/ic_bookmark" android:tint="@color/accent" android:background="@drawable/bg_notice_icon"
             android:importantForAccessibility="no" />
         <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"

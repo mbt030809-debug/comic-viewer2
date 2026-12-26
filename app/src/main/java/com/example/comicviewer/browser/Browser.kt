@@ -25,6 +25,7 @@ import android.widget.Toast
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.comicviewer.MainActivity
+import com.example.comicviewer.R
 import com.example.comicviewer.data.AdHosts
 import com.example.comicviewer.domain.BandAnalyzer
 import com.example.comicviewer.domain.BypassProxy
@@ -82,6 +83,10 @@ class Browser(private val a: MainActivity) {
     /** 사용자가 누르지 않고 페이지가 시작한 이동이 진행 중인 웹 화면. 이 이동에서 이어진 서버 이동(redirect)만 다른 사이트인지 검사한다 */
     private val pageNav = WeakHashMap<WebView, Boolean>()
 
+    /** 웹 화면마다 마지막으로 누른 시각(넘김·길게 누르기 제외) */
+    private val tapAt = WeakHashMap<WebView, Long>()
+    fun tapped(w: WebView) { tapAt[w] = SystemClock.uptimeMillis() }
+
     /** 앱(주소창 등)이 시작하는 이동. 여기서 이어진 서버 이동은 막지 않는다 */
     fun load(w: WebView, u: String) {
         pageNav.remove(w)
@@ -107,6 +112,7 @@ class Browser(private val a: MainActivity) {
         var pageHost: String? = null // 지금 열려 있는 페이지의 호스트
         var pageAuthority: String? = null // 지금 열려 있는 페이지의 호스트:포트(페이지의 location.host와 같은 형식)
         var waitingRules: Triple<String, String, Long>? = null // 페이지가 바뀐 것보다 먼저 온 규칙(호스트, 목록, 받은 시각)
+        val noticed = HashSet<String>() // 이 페이지에서 막았다고 알린 호스트(광고가 되풀이해도 한 번만 알림)
         fun shown() = w === a.web // 지금 화면에 보이는 탭인지(가려진 탭은 자기 탭 기록만 고치고 화면 기능은 건드리지 않음)
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
@@ -200,6 +206,7 @@ class Browser(private val a: MainActivity) {
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
+                noticed.clear()
                 catcher.reset()
                 syncUrl(u, tabId, shown())
                 if (!shown()) return
@@ -265,13 +272,26 @@ class Browser(private val a: MainActivity) {
                 if (r.isRedirect && pageNav[v] != true) return false // 주소창·뒤로 가기·누른 이동에서 이어진 서버 이동
                 // 사용자가 누른 이동·팝업은 허용. 표시를 지워 여기서 이어진 서버 이동도 막지 않게 한다
                 if (r.hasGesture()) { pageNav.remove(v); return false }
-                if (a.prefs.blockRedirect && NavGuard.shouldBlock(pageHost, r.url.host)) return true
+                if (a.prefs.blockRedirect && NavGuard.shouldBlock(pageHost, r.url.host)) {
+                    if (NavGuard.fromTap(tapAt[v], SystemClock.uptimeMillis())) { pageNav.remove(v); return false }
+                    if (shown() && noticed.add(r.url.host ?: "")) noticeBlocked(v, r.url)
+                    return true
+                }
                 pageNav[v] = true
                 return false
             }
         }
         a.bars.attachDrag(w)
         w.setOnScrollChangeListener { _, _, _, _, _ -> if (shown()) a.reader.onScrolled() }
+    }
+
+    /** 막은 이동을 알리고 [열기]로 열 수 있게 한다. 다른 알림(이어보기)이 떠 있으면 그것이 사라진 뒤에 알린다 */
+    private fun noticeBlocked(w: WebView, url: Uri) {
+        if (w !== a.web || a.video.isShowing) return
+        if (a.history.noticeShown) { a.pageHandler.postDelayed({ noticeBlocked(w, url) }, 1000); return }
+        a.history.showNotice("다른 사이트로 이동을 막았어요", url.host, "열기", R.drawable.ic_go) {
+            if (w === a.web) { tapped(w); load(w, url.toString()) }
+        }
     }
 
     /** 페이지가 바뀌거나 다른 탭으로 넘어갈 때 읽기·영상 버튼 상태를 비운다 */

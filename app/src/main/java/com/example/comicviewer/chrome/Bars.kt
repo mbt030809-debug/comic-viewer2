@@ -239,6 +239,8 @@ class Bars(private val a: MainActivity) {
                     vt?.recycle(); vt = null
                     a.reader.touching = false; a.reader.touchEndAt = System.currentTimeMillis()
                     a.reader.human.touchUp() // [테스트 자동넘김]
+                    if (e.actionMasked == MotionEvent.ACTION_UP && e.eventTime - e.downTime < ViewConfiguration.getLongPressTimeout() &&
+                        abs(e.rawX - downRawX) <= touchSlop && abs(e.rawY - downRawY) <= touchSlop) a.browser.tapped(w)
                     if (draggingBar) {
                         draggingBar = false
                         val open = when {

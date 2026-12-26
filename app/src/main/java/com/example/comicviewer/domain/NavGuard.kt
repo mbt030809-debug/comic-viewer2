@@ -4,6 +4,11 @@ package com.example.comicviewer.domain
 object NavGuard {
     private val SEARCH = setOf("naver", "daum", "bing", "duckduckgo")
 
+    private const val TAP_MS = 10_000L
+
+    /** 누른 지 10초 안의 이동은 누른 것에서 이어진 이동으로 본다(중간 페이지를 거치거나 조금 뒤에 넘기는 링크). [tapAt] = 마지막으로 누른 시각, 없으면 null */
+    fun fromTap(tapAt: Long?, now: Long): Boolean = tapAt != null && now - tapAt < TAP_MS
+
     /** 지금 페이지([from])에서 [to]로 가는 이동을 막아야 하면 true. 둘 다 호스트 이름 */
     fun shouldBlock(from: String?, to: String?): Boolean {
         if (from.isNullOrEmpty() || to.isNullOrEmpty()) return false

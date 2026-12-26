@@ -1,6 +1,7 @@
 package com.example.comicviewer.reader
 
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import com.example.comicviewer.MainActivity
 import com.example.comicviewer.R
@@ -25,8 +26,11 @@ class ReadHistory(private val a: MainActivity) {
         else v.animate().alpha(0f).translationY(12 * a.density).setDuration(180).withEndAction { v.visibility = View.GONE }.start()
     }
 
-    fun showNotice(title: String, sub: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+    val noticeShown get() = a.findViewById<View>(R.id.noticeView).visibility == View.VISIBLE
+
+    fun showNotice(title: String, sub: String? = null, action: String? = null, icon: Int = R.drawable.ic_bookmark, onAction: (() -> Unit)? = null) {
         val v = a.findViewById<View>(R.id.noticeView)
+        a.findViewById<ImageView>(R.id.noticeIcon).setImageResource(icon)
         a.findViewById<TextView>(R.id.noticeTitle).text = title
         a.findViewById<TextView>(R.id.noticeSub).apply { text = sub ?: ""; visibility = if (sub.isNullOrEmpty()) View.GONE else View.VISIBLE }
         a.findViewById<TextView>(R.id.noticeAction).apply {
