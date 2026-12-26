@@ -22,6 +22,7 @@ import android.widget.Button
 import com.example.comicviewer.browser.Browser
 import com.example.comicviewer.browser.TabWebs
 import com.example.comicviewer.chrome.Bars
+import com.example.comicviewer.chrome.PortraitLock
 import com.example.comicviewer.chrome.TabBar
 import com.example.comicviewer.chrome.UrlBar
 import com.example.comicviewer.controls.FloatButtons
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
         }
         window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt()))
         prefs = AppPrefs(this) // 화면(웹뷰)을 만드는 동안 설정 파일을 함께 읽게 먼저 연다
+        portrait.apply() // 화면을 만들기 전에 정해 켤 때 가로로 떴다가 도는 일이 없게
         setContentView(R.layout.activity_main)
         bars.setupEdgeToEdge()
 
@@ -96,7 +98,10 @@ class MainActivity : Activity() {
         }
 
         web = findViewById(R.id.web)
-        video = VideoController(this, { web }, prefs, { catcher }) { on -> bars.applySystemBars(if (on) true else bars.full) }
+        video = VideoController(this, { web }, prefs, { catcher }) { on ->
+            bars.applySystemBars(if (on) true else bars.full)
+            if (!on) portrait.apply()
+        }
         urlBar.init()
         bars.init()
         autoBtn = findViewById(R.id.autoBtn)
@@ -200,6 +205,7 @@ class MainActivity : Activity() {
 
     internal var catcher = StreamCatcher()  // 보이는 탭의 것(탭마다 따로, [TabWebs]가 바꿈)
     internal lateinit var video: VideoController
+    private val portrait by lazy { PortraitLock(this, { prefs.portraitLock }) { ::video.isInitialized && video.holdsOrientation } }
     internal var foreground = false; private set // onResume ~ onPause
 
     override fun onDestroy() {
@@ -238,12 +244,14 @@ class MainActivity : Activity() {
         history.flushPos()
         web.onPause()
         thread(name = "cookie-flush") { runCatching { CookieManager.getInstance().flush() } } // 저장이 끝날 때까지 막으므로 뒤에서
+        portrait.stop()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         foreground = true
+        portrait.start()
         video.resume()
         web.onResume()
         webs.onResume()
@@ -329,6 +337,7 @@ class MainActivity : Activity() {
                 },
                 onDismiss = { needReload, needInject ->
                     updateTwoBtn()
+                    portrait.apply()
                     if (needReload) web.reload() else if (needInject) browser.injectScript()
                 }
             )

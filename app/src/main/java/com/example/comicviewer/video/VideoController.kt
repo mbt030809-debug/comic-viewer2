@@ -30,7 +30,7 @@ class VideoController(
     private val webOf: () -> WebView,
     private val prefs: AppPrefs,
     private val catcherOf: () -> StreamCatcher,
-    /** true = 전체화면 영상 시작(바 숨김), false = 원래 화면 상태로 복원 */
+    /** true = 전체화면 영상 시작(바 숨김), false = 원래 화면 상태로 복원(화면 방향도 받는 쪽이 되돌림) */
     private val onBars: (Boolean) -> Unit
 ) {
     private val web: WebView get() = webOf()
@@ -48,6 +48,9 @@ class VideoController(
 
     /** 전체화면 층이 떠 있음(사이트가 자기 전체화면을 닫아도 앱 플레이어로 보는 중이면 계속 true) */
     val isShowing get() = layer != null
+
+    /** 화면 방향을 영상이 정하는 중(사이트가 닫은 전체화면을 다시 여는 사이 포함) */
+    val holdsOrientation get() = isShowing || reentering
 
     private fun orientation() = when (prefs.videoOrient) {
         0 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -418,7 +421,6 @@ class VideoController(
 
     private fun restoreScreen() {
         act.window.attributes = act.window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        act.requestedOrientation = prevOrientation
         onBars(false)
     }
 

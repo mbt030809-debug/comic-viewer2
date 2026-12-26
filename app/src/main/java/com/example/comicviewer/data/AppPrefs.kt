@@ -58,6 +58,11 @@ class AppPrefs(context: Context) {
         get() = raw.getBoolean("keepOn", true)
         set(v) = raw.edit().putBoolean("keepOn", v).apply()
 
+    /** 폰을 눕혀도 웹툰 화면을 세로로 둔다(영상 전체화면은 [videoOrient]를 따름) */
+    var portraitLock: Boolean
+        get() = raw.getBoolean("portraitLock", false)
+        set(v) = raw.edit().putBoolean("portraitLock", v).apply()
+
     var bypass: Boolean
         get() = raw.getBoolean("bypass", true)
         set(v) = raw.edit().putBoolean("bypass", v).apply()

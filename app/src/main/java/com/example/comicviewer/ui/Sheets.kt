@@ -351,6 +351,7 @@ object Sheets {
                 prefs.setImgScale(cb.expanded, it); cb.onScaleChanged()
             }
             divider()
+            sw("웹툰 세로보기 고정", prefs.portraitLock) { prefs.portraitLock = it } // 창 크기가 어긋나지 않게 설정을 닫을 때 적용
             sw("화면 켜짐 유지", prefs.keepOn) { prefs.keepOn = it; cb.onKeepOnChanged() }
             sw("멀미 방지", prefs.calmMode) { prefs.calmMode = it; cb.onCalmChanged() }
         }
