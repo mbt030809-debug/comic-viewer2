@@ -41,6 +41,19 @@ document.addEventListener('play',function(e){chk(e.target)},true);
 })()"""
 
     /**
+     * 모든 프레임에 페이지 스크립트보다 먼저 넣는다. 사용자가 누르지 않았는데 페이지·플레이어가 스스로 focus()를 부르면
+     * 초점은 주되 화면은 옮기지 않는다(영상 플레이어가 뜨면서 처음 연 페이지가 영상 위치로 내려가던 문제).
+     * 누른 직후(userActivation)의 초점과, 이를 모르는 옛 WebView에서는 원래대로 동작한다.
+     */
+    const val FOCUS_STILL = """(function(){
+if(window.__cvFocus)return;window.__cvFocus=1;
+[window.HTMLElement,window.SVGElement].forEach(function(C){
+ var f=C&&C.prototype.focus;if(!f)return;
+ C.prototype.focus=function focus(o){var u=navigator.userActivation;
+  return f.call(this,u&&!u.isActive?Object.assign({},o,{preventScroll:true}):o)}});
+})()"""
+
+    /**
      * 모든 프레임에 페이지 스크립트보다 먼저 넣는 영상 주소 수집기(앱 플레이어용).
      * - XHR/fetch 응답 내용이 HLS(#EXTM3U)·DASH(<MPD)면 주소를 알림(확장자 없는·위장 주소, iframe 플레이어 포함)
      * - 직접 주소(mp4 등)로 재생되는 영상, DRM 사용 여부, 재생 위치를 알림

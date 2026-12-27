@@ -126,6 +126,7 @@ class Browser(private val a: MainActivity) {
         if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         if (docStart) {
             WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
+            WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.FOCUS_STILL, setOf("*")) // 저절로 가져간 초점으로 화면이 내려가지 않게
             WebViewCompat.addDocumentStartJavaScript(w, adStart, setOf("*"))              // 광고: 첫 그리기 전에 숨김·차단
         }
         w.addJavascriptInterface(object {
