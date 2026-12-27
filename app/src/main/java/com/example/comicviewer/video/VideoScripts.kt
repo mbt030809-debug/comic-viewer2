@@ -14,7 +14,7 @@ package com.example.comicviewer.video
 object VideoScripts {
     /**
      * (메인 프레임) 회전 직후 다시 열기: __cvWantFs=2면 합성 클릭 안에서 가장 잘 보이는 영상을 연다.
-     * 꾹 눌러 여는 것은 모든 프레임의 [MEDIA_HOOK]이 한다. 화면 빈 곳 탭 = 메뉴 접기/펼치기.
+     * 꾹 눌러 여는 것은 모든 프레임의 [MEDIA_HOOK]이 한다. 화면 탭으로는 메뉴바·상태표시줄을 바꾸지 않는다(스와이프로만).
      */
     const val VIDEO_PICK = """(function(){
 if(window.__cvPick)return;window.__cvPick=1;
@@ -25,16 +25,6 @@ document.addEventListener('click',function(e){
   if(s>bs){bs=s;v=x}});
  if(v&&window.__cvOpen)window.__cvOpen(v);
 },true);
-var IS_INT='a,button,input,textarea,select,label,summary,video,audio,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[onclick],[contenteditable],.cv-keep';
-document.addEventListener('click',function(e){
- if(e.defaultPrevented||!e.target||!e.target.closest)return;
- if(e.target.closest(IS_INT))return;
- var el=e.target;
- for(var i=0;i<4&&el&&el!==document.body;i++,el=el.parentElement){
-  if(el.onclick||getComputedStyle(el).cursor==='pointer')return;
- }
- if(window.__cvBridge&&__cvBridge.toggleMenu)__cvBridge.toggleMenu();
-},false);
 })()"""
 
     /**

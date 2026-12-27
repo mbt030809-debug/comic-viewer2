@@ -145,10 +145,6 @@ class Browser(private val a: MainActivity) {
             fun videoTime(t: Double) { catcher.lastTime = t; catcher.lastTimeAt = SystemClock.uptimeMillis() }
             @JavascriptInterface
             fun videoPos(t: Double, dur: Double) { if (shown()) a.runOnUiThread { a.video.onWebPos(t, dur) } }
-            @JavascriptInterface
-            fun toggleMenu() {
-                if (shown()) a.runOnUiThread { if (!a.video.isShowing && System.currentTimeMillis() > a.bars.fullLockUntil) a.bars.showFull(!a.bars.full) }
-            }
             /** 전체화면이 된 프레임이 알린 영상 세션(대상 영상의 주소·위치·목록·길이) */
             @JavascriptInterface
             fun videoSession(json: String) { if (shown()) a.runOnUiThread { a.video.onSession(json) } }
