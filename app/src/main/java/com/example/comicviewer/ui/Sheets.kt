@@ -178,6 +178,7 @@ object Sheets {
         val onKeepOnChanged: () -> Unit,
         val onCalmChanged: () -> Unit,
         val onSnapEnabled: () -> Unit,
+        val onAutoModeChanged: () -> Unit,
         val onColorTolChanged: () -> Unit,
         val onOpenRegionEditor: () -> Unit,
         val onBtnSizeChanged: () -> Unit,
@@ -369,6 +370,7 @@ object Sheets {
                 prefs.autoPageMode = it
                 pageSub.visibility = if (it) View.VISIBLE else View.GONE
                 flowSub.visibility = if (it) View.GONE else View.VISIBLE
+                cb.onAutoModeChanged()
             }
             pageSub = sub(prefs.autoPageMode) {
                 secs("대기", prefs.autoWait) { prefs.autoWait = it.coerceIn(1, 3600) }
@@ -445,11 +447,13 @@ object Sheets {
                     }
                 }
                 common = sub(hu.mode != 0) {
+                    lateinit var chip: TextView
                     sw("다음 그림 로딩 기다리기", hu.waitLoad) { hu.waitLoad = it }
                     sw("손 대면 잠깐 멈춤 (떼고 1초 뒤 이어서)", hu.touchPause) { hu.touchPause = it }
-                    bar("보통 화면 머무는 시간", 3, 50, hu.readTenths, { String.format(Locale.US, "%.1f초", it / 10f) }) { hu.readTenths = it }
+                    bar("보통 화면 머무는 시간", 3, 50, hu.readTenths, { String.format(Locale.US, "%.1f초", it / 10f) }) {
+                        hu.readTenths = it; hu.learned = 0f; chip.text = "없음" // 직접 정한 시간이 바로 쓰이게 보정값을 지움
+                    }
                     sw("내 넘김 간격으로 읽는 시간 맞추기", hu.learn) { hu.learn = it }
-                    lateinit var chip: TextView
                     chip = actionRow("보정값 지우기", if (hu.learned > 0f) String.format(Locale.US, "%.1f초", hu.learned) else "없음") {
                         hu.learned = 0f; chip.text = "없음"
                     }!!

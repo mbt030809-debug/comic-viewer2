@@ -78,10 +78,11 @@ class HumanAuto(private val a: MainActivity) {
         return true
     }
 
-    fun touchUp() {
+    /** 1초 + [extraMs](버튼으로 넘기는 애니메이션 시간) 뒤 이어서. 그때 손이 닿아 있으면 손을 뗄 때 다시 불린다 */
+    fun touchUp(extraMs: Int = 0) {
         if (!running || !paused) return
         h.removeCallbacksAndMessages(null)
-        h.postDelayed({ if (running && paused) { paused = false; gen++; go() } }, 1000)
+        h.postDelayed({ if (running && paused && !a.reader.touching) { paused = false; gen++; go() } }, 1000L + extraMs)
     }
 
     // ---- 화면 정보 ----
@@ -90,6 +91,10 @@ class HumanAuto(private val a: MainActivity) {
 
     private fun cur() = a.web.scrollY / a.density
     private fun viewH() = a.bars.visibleH(true) / a.density
+
+    /** 더 내려갈 곳이 없는지. 화면보다 짧은 페이지도 포함하며, 불러오는 중이면 아직 모르므로 아님 */
+    private fun atEnd() = a.reader.atBottom() ||
+        (a.web.progress >= 100 && a.web.contentHeight > 0 && cur() >= a.web.contentHeight - viewH() - 2f)
 
     private fun refresh(then: () -> Unit) {
         val g = gen
@@ -158,7 +163,7 @@ class HumanAuto(private val a: MainActivity) {
     // ---- B·C: 한 걸음 ----
     private fun step() {
         if (!running || paused) return
-        if (a.reader.atBottom()) { finish(); return }
+        if (atEnd()) { finish(); return }
         val g = gen
         refresh {
             val c = cur(); val vh = viewH(); val bs = bands()
@@ -191,7 +196,7 @@ class HumanAuto(private val a: MainActivity) {
             val c = cur(); val vh = viewH()
             val maxTop = a.web.contentHeight - vh
             val t = (target ?: boundary(c, vh)).coerceAtMost(maxTop)
-            if (t <= c + 2f) { finishOrStep(); return@refresh }
+            if (t <= c + 2f) { finishOrWait(g); return@refresh }
             loaded(t, t + vh) { ok ->
                 if (g != gen || !running || paused) return@loaded
                 if (!ok && waited < 5000) { later(0.3f, g) { moveTo(target, g, fast, waited + 300) }; return@loaded }
@@ -202,7 +207,8 @@ class HumanAuto(private val a: MainActivity) {
         }
     }
 
-    private fun finishOrStep() = if (a.reader.atBottom()) finish() else step()
+    /** 움직일 거리가 없을 때: 끝이면 끄고, 페이지를 불러오는 중이면 잠시 뒤 다시(바로 부르면 끝없이 되풀이됨) */
+    private fun finishOrWait(g: Int) = if (atEnd()) finish() else later(0.5f, g) { step() }
 
     private fun fling(distPx: Int, ms: Long, g: Int) {
         val r = a.reader
@@ -227,6 +233,7 @@ class HumanAuto(private val a: MainActivity) {
     private var flowing = false
     private var flowEnd = -1
     private var target = 0f
+    private var waitFrom = 0L // 다음 그림을 기다리기 시작한 시각(0 = 기다리지 않음)
 
     private val frame = object : Choreographer.FrameCallback {
         var last = 0L; var acc = 0f; var v = 0f
@@ -238,6 +245,7 @@ class HumanAuto(private val a: MainActivity) {
                 acc += v * dt
                 val d = acc.toInt()
                 if (d != 0) { a.web.scrollBy(0, d); acc -= d }
+                if (atEnd()) { stopFlow(); val g = gen; h.post { if (g == gen && running && !paused) finish() }; return }
                 if (flowEnd in 0..a.web.scrollY) {
                     stopFlow(); val g = gen; h.post { if (g == gen && running && !paused) step() }; return
                 }
@@ -254,7 +262,13 @@ class HumanAuto(private val a: MainActivity) {
             refresh {
                 val c = cur(); val vh = viewH()
                 val want = speedOf(dens(c + 0.2f * vh, c + 0.9f * vh))
-                loaded(c + vh, c + 1.5f * vh) { ok -> if (g == gen) target = if (ok) want else 0f }
+                loaded(c + vh, c + 1.5f * vh) { ok ->
+                    if (g != gen) return@loaded
+                    // 깨진 그림 앞에서 계속 서 있지 않게 5초까지만 기다린다(B의 넘김과 같은 기준)
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (ok) waitFrom = 0L else if (waitFrom == 0L) waitFrom = now
+                    target = if (ok || now - waitFrom >= 5000) want else 0f
+                }
             }
             h.postDelayed(this, 400)
         }
@@ -262,7 +276,7 @@ class HumanAuto(private val a: MainActivity) {
 
     private fun startFlow(endPx: Int) {
         stopFlow()
-        flowing = true; flowEnd = endPx; target = speedOf(0.35f)
+        flowing = true; flowEnd = endPx; target = speedOf(0.35f); waitFrom = 0L
         frame.last = 0L; frame.acc = 0f; frame.v = 0f
         Choreographer.getInstance().postFrameCallback(frame)
         h.post(tune)

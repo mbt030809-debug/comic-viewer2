@@ -183,7 +183,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.editBtn).setOnClickListener { buttons.editMode = !buttons.editMode; buttons.applyEditVisual() }
         findViewById<View>(R.id.settingsBtn).setOnClickListener { openSettings() }
         autoBtn.setOnClickListener { reader.applyAuto(!reader.auto) }
-        findViewById<View>(R.id.downBtn).setOnClickListener { reader.pageScroll(1) }
+        findViewById<View>(R.id.downBtn).setOnClickListener { reader.manualPage(1) }
         findViewById<View>(R.id.topBtn).setOnClickListener { reader.pageAnim?.cancel(); reader.applyAuto(false); web.scrollTo(0, 0) }
         findViewById<View>(R.id.addTabBtn).setOnClickListener { tabs.add() }
     }
@@ -267,8 +267,8 @@ class MainActivity : Activity() {
 
     // 영상 전체화면에서는 음량 버튼을 시스템에 넘긴다(소리 조절)
     override fun onKeyDown(k: Int, e: KeyEvent): Boolean = if (!prefs.volScroll || video.isShowing) super.onKeyDown(k, e) else when (k) {
-        KeyEvent.KEYCODE_VOLUME_DOWN -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.pageScroll(1); true }
-        KeyEvent.KEYCODE_VOLUME_UP -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.pageScroll(-1); true }
+        KeyEvent.KEYCODE_VOLUME_DOWN -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.manualPage(1); true }
+        KeyEvent.KEYCODE_VOLUME_UP -> { if (e.repeatCount == 0 && !regionEditor.isOpen) reader.manualPage(-1); true }
         else -> super.onKeyDown(k, e)
     }
 
@@ -320,6 +320,7 @@ class MainActivity : Activity() {
                 onKeepOnChanged = { applyKeepOn() },
                 onCalmChanged = { reader.applyCalm() },
                 onSnapEnabled = { reader.scheduleAnalysis() },
+                onAutoModeChanged = { reader.restartAuto() },
                 onColorTolChanged = { appHandler.removeCallbacks(reader.rescan); appHandler.postDelayed(reader.rescan, 700) },
                 onOpenRegionEditor = {
                     regionEditor.show(findViewById(R.id.root), web, bars.insetL, bars.insetR, if (bars.full) 0 else bars.navInset)

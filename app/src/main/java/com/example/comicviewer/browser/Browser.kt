@@ -143,6 +143,7 @@ class Browser(private val a: MainActivity) {
             syncUrl(u, tabId, shown())
             if (!shown()) return
             a.video.exit()
+            a.reader.applyAuto(false) // 페이지를 옮기면 자동 스크롤을 끈다(새 페이지에서 저절로 내려가지 않게)
             resetPageState()
             a.history.curKey = null
             a.history.saving = false
@@ -162,10 +163,6 @@ class Browser(private val a: MainActivity) {
             if (!shown()) return
             a.history.titleFresh = true
             a.pageHandler.postDelayed({ a.history.checkTitle() }, 300)
-            if (a.reader.auto && a.prefs.autoPageMode) {
-                a.pageHandler.removeCallbacks(a.reader.pageAutoRun)
-                a.pageHandler.postDelayed(a.reader.pageAutoRun, 1500)
-            }
         }
         /** 메모리에서 되살아난 페이지: 페이지 시작·끝 알림이 안 올 수 있어 여기서 잇는다. 알림이 주소 변경보다 먼저 오면 잠깐 기다림 */
         fun restored(u: String, tries: Int) {

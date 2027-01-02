@@ -192,6 +192,15 @@ class Scroller(private val a: MainActivity) {
         onDecided?.invoke(if (d == null || dist == 0) 1f else (abs(d).toFloat() / abs(dist)).coerceIn(0f, 1f), ms)
     }
 
+    /** 아래 버튼·음량 버튼으로 넘김. 자동 중이면 자동의 움직임과 겹치지 않게 한다 */
+    fun manualPage(dir: Int) {
+        if (auto && human.running) { // [테스트 자동넘김] 손 댈 때와 같게: 잠깐 멈췄다가 이어서(설정을 껐으면 자동 끔)
+            if (human.touchDown()) pageScroll(dir) { _, ms -> human.touchUp(ms) }
+            else { applyAuto(false); pageScroll(dir) }
+        } else if (auto && a.prefs.autoPageMode) pageScroll(dir) { ratio, ms -> nextAuto(ratio, ms) } // 대기 시간을 처음부터 다시
+        else pageScroll(dir)
+    }
+
     fun setMask(on: Boolean) {
         maskOn = on
         a.findViewById<View>(R.id.refDot).visibility = if (on) View.VISIBLE else View.GONE
@@ -263,17 +272,23 @@ class Scroller(private val a: MainActivity) {
         override fun run() {
             if (!auto || human.running) return // [테스트 자동넘김]
             if (atBottom()) { applyAuto(false); return }
-            pageScroll(1) { ratio, ms ->
-                val maxW = a.prefs.autoWait * 100L
-                val minW = minOf(a.prefs.autoWaitMin * 100L, maxW)
-                val wait = if (a.prefs.autoWaitScale) minW + (maxW - minW) * ratio else maxW.toFloat()
-                if (auto && a.prefs.autoPageMode) {
-                    a.pageHandler.removeCallbacks(this)
-                    a.pageHandler.postDelayed(this, wait.toLong() + ms)
-                }
-            }
+            pageScroll(1) { ratio, ms -> nextAuto(ratio, ms) }
         }
     }
+
+    /** 한 페이지씩 자동: 이번 이동([ms])이 끝나고 대기 시간이 지나면 다음 장 */
+    private fun nextAuto(ratio: Float, ms: Int) {
+        val maxW = a.prefs.autoWait * 100L
+        val minW = minOf(a.prefs.autoWaitMin * 100L, maxW)
+        val wait = if (a.prefs.autoWaitScale) minW + (maxW - minW) * ratio else maxW.toFloat()
+        if (auto && a.prefs.autoPageMode) {
+            a.pageHandler.removeCallbacks(pageAutoRun)
+            a.pageHandler.postDelayed(pageAutoRun, wait.toLong() + ms)
+        }
+    }
+
+    /** 자동 중에 '한 페이지씩'을 바꾸면 바뀐 방식으로 다시 시작 */
+    fun restartAuto() { if (auto && !human.running) { applyAuto(false); applyAuto(true) } }
 
     fun applyAuto(v: Boolean) {
         if (auto == v) return
