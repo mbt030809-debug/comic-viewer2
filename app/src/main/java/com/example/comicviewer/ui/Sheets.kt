@@ -448,6 +448,7 @@ object Sheets {
                 }
                 common = sub(hu.mode != 0) {
                     lateinit var chip: TextView
+                    sw("컷 경계에서 멈추기 (B)", hu.edge) { hu.edge = it }
                     sw("다음 그림 로딩 기다리기", hu.waitLoad) { hu.waitLoad = it }
                     sw("손 대면 잠깐 멈춤 (떼고 1초 뒤 이어서)", hu.touchPause) { hu.touchPause = it }
                     bar("보통 화면 머무는 시간", 3, 50, hu.readTenths, { String.format(Locale.US, "%.1f초", it / 10f) }) {

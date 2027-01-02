@@ -17,7 +17,8 @@ import kotlin.random.Random
 /**
  * [테스트] 사람처럼 자동넘김 (설정 > 테스트). 안 쓰면 이 파일과 "[테스트 자동넘김]" 표시 줄만 지우면 됨.
  * A 내용 맞춤 흐름: 멈추지 않고, 글·그림 많은 곳은 느리게, 여백은 빠르게.
- * B 읽고 튕기기: 화면 내용 양만큼 머문 뒤 컷 경계까지 손 플링처럼 넘김.
+ * B 읽고 튕기기: 화면 내용 양만큼 머문 뒤 컷 경계까지 손 플링처럼 넘김. [edge]면 잘린 컷의 첫머리에 맞춰 멈추고,
+ *   앞 화면에서 이미 본 부분은 짧게 머문다.
  * C 섞기: 여백은 빨리 통과, 화면보다 긴 그림은 A처럼 흐름, 나머지는 B.
  * 공통: 다음 그림 로딩 대기, 손 대면 잠깐 멈춤(떼고 1초 뒤 이어서), 직접 넘긴 간격으로 읽는 시간 보정.
  * 내용 양 = 이미지 행 묶음별 복잡도(흑백 대비가 큰 글자·선 + 윤곽 정도) 추정. 글자 인식은 아님.
@@ -38,6 +39,10 @@ class HumanAuto(private val a: MainActivity) {
     var learn: Boolean
         get() = raw.getBoolean("humanLearn", true)
         set(v) = raw.edit().putBoolean("humanLearn", v).apply()
+    /** B: 컷 경계에서 멈추기([SnapEngine.nextCut]) */
+    var edge: Boolean
+        get() = raw.getBoolean("humanEdge", true)
+        set(v) = raw.edit().putBoolean("humanEdge", v).apply()
     /** 보통 화면 한 장 머무는 시간(0.1초 단위). 빈 화면 0.4배, 꽉 찬 화면 2.1배. A·C 흐름 속도도 이 값 기준 */
     var readTenths: Int
         get() = raw.getInt("humanRead2", 10)
@@ -55,7 +60,7 @@ class HumanAuto(private val a: MainActivity) {
     private val h = Handler(Looper.getMainLooper())
 
     fun start() {
-        running = true; paused = false; gen++; parsed = null
+        running = true; paused = false; gen++; parsed = null; seenTo = -1f
         a.bars.showFull(true)
         go()
     }
@@ -142,8 +147,19 @@ class HumanAuto(private val a: MainActivity) {
     /** 화면 내용 배율: 빈 0.4 · 보통(0.35) 1.0 · 꽉 참 2.1 */
     private fun load(d: Float) = 0.4f + d * 1.7f
 
+    // B: 마지막으로 넘긴 자리와, 그 전 화면에서 본 끝(css). 손으로 옮겼으면 자리가 달라 쓰지 않는다
+    private var movedTo = 0f
+    private var seenTo = -1f
+
+    /** 머무는 시간을 정할 내용 양. B의 경계 멈춤은 겹치는 부분이 많을 수 있어, 이미 본 부분은 1/3만 센다 */
+    private fun amount(c: Float, vh: Float): Float {
+        if (mode != 2 || !edge || seenTo <= c || abs(c - movedTo) > 20f) return dens(c, c + vh)
+        val s = minOf(seenTo, c + vh)
+        return (dens(c, s) * (s - c) / 3f + dens(s, c + vh) * (c + vh - s)) / vh
+    }
+
     private fun readTime(c: Float, vh: Float) =
-        (baseSec() * load(dens(c, c + vh)) * (0.88f + Random.nextFloat() * 0.24f)).coerceAtMost(15f)
+        (baseSec() * load(amount(c, vh)) * (0.88f + Random.nextFloat() * 0.24f)).coerceAtMost(15f)
 
     /** 흐름 속도(px/s): 보통 내용이면 화면 85%를 (기준시간 + 0.3초)에 지나감(B와 같은 빠르기). 여백 최대 4배, 꽉 참 약 0.4배 */
     private fun speedOf(d: Float) = 0.85f * a.bars.visibleH(true) / (baseSec() + 0.3f) * (0.45f / (0.1f + d)).coerceIn(0.35f, 4f)
@@ -185,6 +201,7 @@ class HumanAuto(private val a: MainActivity) {
 
     /** 다음 화면 맨 위 위치(css): 여백 끝에 맞추기 → 여백 시작을 화면 아래에 → 85% */
     private fun boundary(c: Float, vh: Float): Float {
+        if (mode == 2 && edge) return SnapEngine.nextCut(parsed?.let { SnapEngine.guttersOf(it, a.analyzer, a.prefs) } ?: emptyList(), c, vh)
         val bs = bands()
         bs.filter { it[1] - 8f > c + 0.35f * vh && it[1] - 8f <= c + 0.95f * vh }.maxByOrNull { it[1] }?.let { return it[1] - 8f }
         bs.firstOrNull { it[0] + 8f - vh > c + 0.35f * vh && it[0] + 8f - vh <= c + 0.95f * vh }?.let { return it[0] + 8f - vh }
@@ -201,6 +218,7 @@ class HumanAuto(private val a: MainActivity) {
                 if (g != gen || !running || paused) return@loaded
                 if (!ok && waited < 5000) { later(0.3f, g) { moveTo(target, g, fast, waited + 300) }; return@loaded }
                 val distCss = t - c
+                seenTo = c + vh; movedTo = t
                 val ms = if (fast) (150 + 0.15f * distCss).coerceIn(180f, 400f) else (180 + 0.3f * distCss).coerceIn(220f, 550f)
                 fling(((t - c) * a.density).toInt(), ms.toLong(), g)
             }
