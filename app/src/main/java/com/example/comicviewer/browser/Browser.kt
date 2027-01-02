@@ -22,6 +22,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.comicviewer.MainActivity
@@ -106,6 +107,7 @@ class Browser(private val a: MainActivity) {
      * 웹 화면 하나를 설정한다. 탭마다 따로 부르며, 콜백은 자기 탭([tabId])에만 쓰고
      * 화면에 보이는 웹([MainActivity.web])일 때만 주소창·읽기·영상 등 화면 기능을 건드린다.
      */
+    @androidx.annotation.OptIn(markerClass = [WebSettingsCompat.ExperimentalBackForwardCache::class])
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     fun setupWebView(w: WebView, tabId: Long, catcher: StreamCatcher) {
         var earlyAdInjected = false
@@ -125,11 +127,61 @@ class Browser(private val a: MainActivity) {
         }
         if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         if (docStart) {
+            // 뒤로·앞으로 가면 떠난 페이지를 메모리에서 그대로 되살린다(다시 받지 않음). 되살아난 것은 RESTORED가 알린다
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
+                WebSettingsCompat.setBackForwardCacheEnabled(w.settings, true)
+                WebViewCompat.addDocumentStartJavaScript(w, WebScripts.RESTORED, setOf("*"))
+            }
             WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.MEDIA_HOOK, setOf("*")) // 모든 프레임, 페이지 스크립트보다 먼저
             WebViewCompat.addDocumentStartJavaScript(w, VideoScripts.FOCUS_STILL, setOf("*")) // 저절로 가져간 초점으로 화면이 내려가지 않게
             WebViewCompat.addDocumentStartJavaScript(w, adStart, setOf("*"))              // 광고: 첫 그리기 전에 숨김·차단
         }
+        /** 새 페이지를 보기 시작할 때 영상·읽기 상태를 비운다 */
+        fun beginPage(u: String) {
+            noticed.clear()
+            catcher.reset(u)
+            syncUrl(u, tabId, shown())
+            if (!shown()) return
+            a.video.exit()
+            resetPageState()
+            a.history.curKey = null
+            a.history.saving = false
+            a.history.titleStable = 0
+            a.history.titleFresh = false
+        }
+        /** 페이지를 다 불러온 뒤(또는 메모리에서 되살린 뒤) 화면 기능을 잇는다 */
+        fun pageReady(v: WebView, u: String) {
+            syncUrl(u, tabId, shown())
+            if (a.tabStore.update(tabId, title = v.title)) a.tabs.render()
+            injectScript(v)
+            v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
+            v.evaluateJavascript(WebScripts.IMG_FAST, null)
+            v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
+            v.evaluateJavascript(VideoScripts.VIDEO_PRELOAD, null)
+            v.evaluateJavascript(WebScripts.NEXT_PREP, null)
+            if (!shown()) return
+            a.history.titleFresh = true
+            a.pageHandler.postDelayed({ a.history.checkTitle() }, 300)
+            if (a.reader.auto && a.prefs.autoPageMode) {
+                a.pageHandler.removeCallbacks(a.reader.pageAutoRun)
+                a.pageHandler.postDelayed(a.reader.pageAutoRun, 1500)
+            }
+        }
+        /** 메모리에서 되살아난 페이지: 페이지 시작·끝 알림이 안 올 수 있어 여기서 잇는다. 알림이 주소 변경보다 먼저 오면 잠깐 기다림 */
+        fun restored(u: String, tries: Int) {
+            if (w.url != u) { if (tries < 10) w.postDelayed({ restored(u, tries + 1) }, 50); return }
+            beginPage(u)
+            catcher.restore(u)
+            if (shown()) { lastNavUrl = u; a.urlBar.showLoad(100) }
+            w.evaluateJavascript(VideoScripts.TAB_SHOW, null) // 떠날 때 멈춰 잡아 둔 영상이 있으면 풀기
+            // 떠난 사이 두쪽 보기를 껐으면 그 페이지는 아직 두쪽이므로 새로 불러온다
+            w.evaluateJavascript("!!(window.__cvOpts&&window.__cvOpts.two)") { r ->
+                if (w.url == u) { if (r == "true" && !a.prefs.two) w.reload() else pageReady(w, u) }
+            }
+        }
         w.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun pageRestored(url: String) { a.runOnUiThread { restored(url, 0) } }
             @JavascriptInterface
             fun syncUrls(host: String, urlsJson: String) {
                 // 지금 페이지의 호스트일 때만 받는다(다른 사이트의 차단 목록을 바꾸지 못하게). 문서 시작 때 부르므로
@@ -141,7 +193,10 @@ class Browser(private val a: MainActivity) {
             }
             /** 영상 주소 수집기(MEDIA_HOOK) 알림: kind = hls / dash / file / drm */
             @JavascriptInterface
-            fun mediaFound(url: String, kind: String, frame: String) = catcher.onFound(url, kind, frame)
+            fun mediaFound(url: String, kind: String, frame: String) {
+                catcher.onFound(url, kind, frame)
+                if (kind != "drm" && shown() && a.prefs.videoApp) StreamCatcher.warm(url)
+            }
             @JavascriptInterface
             fun videoTime(t: Double) { catcher.lastTime = t; catcher.lastTimeAt = SystemClock.uptimeMillis() }
             @JavascriptInterface
@@ -199,20 +254,13 @@ class Browser(private val a: MainActivity) {
                 v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
                 v.evaluateJavascript(WebScripts.IMG_FAST, null)
                 v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
+                v.evaluateJavascript(VideoScripts.VIDEO_PRELOAD, null)
                 if (!a.prefs.two) injectAdRules(v)
             }
             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
                 earlyAdInjected = false
-                noticed.clear()
-                catcher.reset()
-                syncUrl(u, tabId, shown())
+                beginPage(u)
                 if (!shown()) return
-                a.video.exit()
-                resetPageState()
-                a.history.curKey = null
-                a.history.saving = false
-                a.history.titleStable = 0
-                a.history.titleFresh = false
                 if (Uri.parse(u).host?.endsWith("warning.or.kr") == true) learnBlocked(w, lastNavUrl?.let { Uri.parse(it).host }, true)
                 else lastNavUrl = u
                 a.pageHandler.postDelayed({ if (w.progress < 100) a.urlBar.showLoad(100) }, 15000)
@@ -229,22 +277,7 @@ class Browser(private val a: MainActivity) {
                 pageNav.remove(v)
                 syncUrl(u, tabId, shown())
             }
-            override fun onPageFinished(v: WebView, u: String) {
-                syncUrl(u, tabId, shown())
-                if (a.tabStore.update(tabId, title = v.title)) a.tabs.render()
-                injectScript(v)
-                v.evaluateJavascript(VideoScripts.AUTOPLAY_MUTE, null)
-                v.evaluateJavascript(WebScripts.IMG_FAST, null)
-                v.evaluateJavascript(VideoScripts.VIDEO_PICK, null)
-                v.evaluateJavascript(VideoScripts.VIDEO_PRELOAD, null)
-                if (!shown()) return
-                a.history.titleFresh = true
-                a.pageHandler.postDelayed({ a.history.checkTitle() }, 300)
-                if (a.reader.auto && a.prefs.autoPageMode) {
-                    a.pageHandler.removeCallbacks(a.reader.pageAutoRun)
-                    a.pageHandler.postDelayed(a.reader.pageAutoRun, 1500)
-                }
-            }
+            override fun onPageFinished(v: WebView, u: String) = pageReady(v, u)
             /** 렌더러가 죽음(API 26+). true를 돌려주지 않으면 앱까지 함께 종료된다 */
             @TargetApi(26)
             override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {

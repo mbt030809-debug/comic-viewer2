@@ -181,12 +181,12 @@ document.addEventListener('fullscreenchange',fsc);document.addEventListener('web
     /** [FRAMES_PAUSE]로 멈춘 영상만 위치 맞춰 이어 재생 */
     fun framesResume(t: Double, play: Boolean) = "window.postMessage({__cv:'resume',t:$t,play:$play},'*')"
 
-    /** 본문 영상(화면 너비 절반 이상)을 탭 전에 미리 버퍼링. 페이지 로드가 끝난 뒤 실행해 첫 화면 이미지와 다투지 않게 한다 */
+    /** 본문 영상(화면 너비 절반 이상)을 탭 전에 미리 버퍼링. 첫 화면이 나올 때와 다 불러온 뒤에 실행한다(두 번째부터는 찾기만) */
     const val VIDEO_PRELOAD = """(function(){
-if(window.__cvPre)return;window.__cvPre=1;
+if(window.__cvPre){window.__cvPre();return}
 function run(){[].forEach.call(document.querySelectorAll('video'),function(v){
  if(v.preload!='auto'&&v.clientWidth>=window.innerWidth*0.5)v.preload='auto'})}
-run();setTimeout(run,2000);setTimeout(run,5000);
+window.__cvPre=run;run();setTimeout(run,700);setTimeout(run,2000);setTimeout(run,5000);
 })()"""
 
     /**

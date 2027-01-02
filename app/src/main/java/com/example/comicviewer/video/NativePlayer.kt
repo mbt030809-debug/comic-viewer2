@@ -64,7 +64,7 @@ class NativePlayer(
         }
         val src = DataSource.Factory { SkipJunkDataSource(withCookie.createDataSource()) }
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 60_000, 500, 2_000)
+            .setBufferDurationsMs(30_000, 60_000, 300, 2_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         // 재생을 시작할 때 오디오 포커스를 얻어 다른 앱 소리와 겹치지 않게 하고, 이어폰이 빠지면 멈춘다
@@ -149,8 +149,9 @@ private class SkipJunkDataSource(private val up: DataSource) : DataSource {
         val len = up.open(spec)
         if (spec.position != 0L) return len
         val b = ByteArray(16 * 1024); var n = 0
-        while (n < b.size) { val r = up.read(b, n, b.size - n); if (r < 0) break; n += r }
-        val skip = junk(b, n)
+        fun fill(to: Int) { while (n < to) { val r = up.read(b, n, to - n); if (r < 0) break; n += r } }
+        fill(8) // 정상 시작이면 16KB를 기다리지 않고 바로 넘긴다
+        val skip = if (normal(b, n)) 0 else { fill(b.size); junk(b, n) }
         head = b; hp = skip; hl = n
         return if (len >= 0) len - skip else len
     }
@@ -167,14 +168,18 @@ private class SkipJunkDataSource(private val up: DataSource) : DataSource {
     override fun getResponseHeaders() = up.responseHeaders
     override fun close() { head = null; up.close() }
 
-    private fun junk(b: ByteArray, n: Int): Int {
-        if (n < 8) return 0
-        if (b[0] == 0x47.toByte()) return 0 // TS
-        if (b[0] == '#'.code.toByte() || b[0] == '<'.code.toByte() || b[0] == '{'.code.toByte()) return 0 // m3u8·mpd·xml·json
-        if (b[0] == 'I'.code.toByte() && b[1] == 'D'.code.toByte() && b[2] == '3'.code.toByte()) return 0 // ID3(AAC 등)
+    /** 앞 8바이트가 정상 파일의 시작인지 */
+    private fun normal(b: ByteArray, n: Int): Boolean {
+        if (n < 8) return true
+        if (b[0] == 0x47.toByte()) return true // TS
+        if (b[0] == '#'.code.toByte() || b[0] == '<'.code.toByte() || b[0] == '{'.code.toByte()) return true // m3u8·mpd·xml·json
+        if (b[0] == 'I'.code.toByte() && b[1] == 'D'.code.toByte() && b[2] == '3'.code.toByte()) return true // ID3(AAC 등)
         val box = String(b, 4, 4, Charsets.ISO_8859_1)
-        if (box in setOf("ftyp", "styp", "moof", "sidx", "moov", "mdat", "free", "emsg")) return 0 // mp4 조각
-        if (b[0] == 0x1A.toByte() && b[1] == 0x45.toByte()) return 0 // webm
+        if (box in setOf("ftyp", "styp", "moof", "sidx", "moov", "mdat", "free", "emsg")) return true // mp4 조각
+        return b[0] == 0x1A.toByte() && b[1] == 0x45.toByte() // webm
+    }
+
+    private fun junk(b: ByteArray, n: Int): Int {
         for (o in 1 until n - 188 * 4) {
             if (b[o] == 0x47.toByte() && b[o + 188] == 0x47.toByte() && b[o + 376] == 0x47.toByte() &&
                 b[o + 564] == 0x47.toByte() && b[o + 752] == 0x47.toByte()) return o

@@ -239,7 +239,7 @@ object BypassProxy {
     }
 
     private fun pipe(i: InputStream, o: OutputStream, a: Socket, b: Socket) {
-        val buf = ByteArray(16384)
+        val buf = ByteArray(65536)
         try {
             while (true) { val n = i.read(buf); if (n < 0) break; o.write(buf, 0, n); o.flush() }
         } catch (_: Exception) {

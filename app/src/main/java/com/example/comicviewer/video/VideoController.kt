@@ -115,7 +115,7 @@ class VideoController(
         }, 12000)
         // 전체화면이 된 프레임의 세션 알림을 기다렸다가 시작(이미 왔으면 바로). 알림이 없으면 메인 프레임에서 직접 읽음
         if (freshInfo() != null) startNative(l)
-        else h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, 800)
+        else h.postDelayed({ if (layer === l && startedFor !== l) startNative(l) }, 400)
     }
 
     // 전체화면 여는 중 상태: 검은 화면 다 커짐 / 화면 크기 자리 잡음 / 층 보임 / 웹으로 재생하기로 함
@@ -469,7 +469,7 @@ class VideoController(
     private var pending: NativePlayer? = null
 
     /**
-     * 앱 플레이어를 멈춘 채·소리 없이 보던 위치([startMs])부터 준비한다. 첫 화면이 나오고 앞으로 1.5초분을 받아 두면
+     * 앱 플레이어를 멈춘 채·소리 없이 보던 위치([startMs])부터 준비한다. 첫 화면이 나오고 앞으로 0.6초분을 받아 두면
      * 검은 화면이 걷히며 그 자리에서 재생([handover]). 위치를 건너뛰지 않으므로 넘길 때 다시 받는 일이 없다
      */
     private fun play(l: VideoLayer, cands: List<StreamCatcher.Stream>, i: Int, startMs: Long) {
@@ -505,22 +505,23 @@ class VideoController(
             override fun onRenderedFirstFrame() { h.post { onReady() } }
             override fun onPlaybackStateChanged(state: Int) {
                 // 화면 없는(소리만) 영상은 첫 화면이 안 오므로 준비되면 조금 뒤
-                if (state == androidx.media3.common.Player.STATE_READY) h.postDelayed({ onReady() }, 500)
+                if (state == androidx.media3.common.Player.STATE_READY)
+                    h.postDelayed({ onReady() }, if (p.player.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)) 500 else 0)
                 // 영상이 끝나면 전체화면도 닫음
                 if (state == androidx.media3.common.Player.STATE_ENDED) h.post { if (native === p) exit() }
             }
         })
     }
 
-    /** 받아 둔 앞부분이 1.5초 이상(또는 1.5초 지남)이면 [go]: 재생 직후 끊기지 않게 */
+    /** 받아 둔 앞부분이 0.6초 이상(또는 0.6초 지남)이면 [go]: 재생 직후 끊기지 않게 */
     private fun whenBuffered(p: NativePlayer, go: () -> Unit) {
         val t0 = SystemClock.uptimeMillis()
         val r = object : Runnable {
             override fun run() {
                 if (pending !== p) return
                 val ahead = p.player.bufferedPosition - p.player.currentPosition
-                if (ahead >= 1500 || p.player.playbackState == androidx.media3.common.Player.STATE_ENDED || SystemClock.uptimeMillis() - t0 > 1500) go()
-                else h.postDelayed(this, 100)
+                if (ahead >= 600 || p.player.playbackState == androidx.media3.common.Player.STATE_ENDED || SystemClock.uptimeMillis() - t0 > 600) go()
+                else h.postDelayed(this, 40)
             }
         }
         r.run()

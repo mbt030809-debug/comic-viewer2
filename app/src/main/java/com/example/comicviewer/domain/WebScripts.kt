@@ -10,7 +10,7 @@ object WebScripts {
 if(window.__cvFast)return;window.__cvFast=1;
 var N=['data-src','data-original','data-lazy-src','data-lazy','data-url','data-origin','data-echo','lazy-src','data-actualsrc'];
 function lazySrc(i){for(var k=0;k<N.length;k++){var v=i.getAttribute(N[k]);if(v&&/^(https?:)?\/\/|^\/|\.(jpe?g|png|webp|gif)/i.test(v))return v}return null}
-function load(i,pri){if(i.__cvf)return;i.__cvf=1;
+function load(i,pri){if(i.__cvf)return;i.__cvf=Date.now();
  try{i.fetchPriority=pri}catch(e){}
  if(i.loading=='lazy')i.loading='eager';
  var d=lazySrc(i);
@@ -23,14 +23,62 @@ function tick(){if(document.fullscreenElement||document.webkitFullscreenElement)
   for(var k=0;k<imgs.length&&first.length<4;k++)if(inRange(imgs[k],0,H*1.2))first.push(imgs[k]);
   if(!first.length)return;
   first.forEach(function(i){load(i,'high')});stage=1;var t1=Date.now();
-  var w=setInterval(function(){if(Date.now()-t1>2500||first.every(function(i){return i.complete})){clearInterval(w);stage=2;tick()}},150);
+  var w=setInterval(function(){if(Date.now()-t1>700||first.every(function(i){return i.complete})){clearInterval(w);stage=2;tick()}},60);
   return}
  if(stage<2)return;
- for(var k=0,n=0;k<imgs.length&&n<12;k++){var i=imgs[k];if(!i.__cvf&&inRange(i,-H,H*5)){load(i,'low');n++}}}
+ // 한꺼번에 받는 수는 16장까지(8초 넘게 안 오는 것은 세지 않음). 한 장 끝날 때마다 아래의 load 이벤트가 이어서 부른다
+ var n=0,now=Date.now();for(var k=0;k<imgs.length;k++){var f=imgs[k].__cvf;if(f&&now-f<8000&&!imgs[k].complete)n++}
+ for(var k=0;k<imgs.length&&n<16;k++){var i=imgs[k];if(!i.__cvf&&inRange(i,-H,H*10)){load(i,'low');n++}}}
 function soon(ms){if(pend)return;pend=1;setTimeout(function(){pend=0;tick()},ms)}
-window.addEventListener('scroll',function(){soon(200)},{passive:true});
-try{new MutationObserver(function(){soon(400)}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
+window.addEventListener('scroll',function(){soon(100)},{passive:true});
+['load','error'].forEach(function(t){document.addEventListener(t,function(e){if(e.target&&e.target.tagName=='IMG')soon(100)},true)});
+try{new MutationObserver(function(){soon(stage?300:60)}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
 tick();
+})()"""
+
+    /** 뒤로·앞으로 가서 메모리에서 되살아난 페이지를 앱에 알린다(최상위 프레임만) */
+    const val RESTORED = """(function(){if(window.top!==window)return;
+window.addEventListener('pageshow',function(e){if(e.persisted&&window.__cvBridge&&window.__cvBridge.pageRestored)window.__cvBridge.pageRestored(location.href)})})()"""
+
+    /**
+     * 다음 화 미리 받기: 웹툰 페이지(큰 그림 3장 이상)를 절반 넘게 읽으면 같은 사이트의 '다음 화' 페이지를 한 번 읽어
+     * 앞쪽 그림 6장을 받아 둔다. 다음 화를 열면 그 그림이 캐시에서 바로 나온다. 데이터 절약 모드에서는 하지 않는다.
+     * 결제·로그인 등 열기만 해도 일이 생길 수 있는 주소는 건드리지 않는다.
+     * 다른 서버로 가는 링크는 손을 대는 순간 미리 연결만 해 둔다.
+     */
+    const val NEXT_PREP = """(function(){
+if(window.__cvNext||window.top!==window)return;window.__cvNext=1;
+var con={};
+document.addEventListener('touchstart',function(e){try{var a=e.target&&e.target.closest&&e.target.closest('a[href]');
+ if(!a||!/^https?:/.test(a.href)||a.origin==location.origin||con[a.origin])return;con[a.origin]=1;
+ var l=document.createElement('link');l.rel='preconnect';l.href=a.origin;(document.head||document.documentElement).appendChild(l)}catch(x){}},{passive:true,capture:true});
+var N=['data-src','data-original','data-lazy-src','data-lazy','data-url','data-origin','data-echo','lazy-src','data-actualsrc'];
+var BAD=/log-?(in|out)|sign-?(in|up|out)|purchase|payment|\b(buy|pay|order|cart|coins?|tickets?|rent)\b|delete|remove|download|구매|결제|대여|소장|이용권|충전|삭제|로그/i;
+var TXT=/^[\s<\[(]*(다음\s*(화|편|회|회차|글|에피소드)?(\s*보기)?|next(\s*(ep(isode)?|chapter))?)[\s>›»→\])]*$/i;
+function ok(a){try{return a&&/^https?:/.test(a.href)&&a.origin==location.origin&&(a.pathname+a.search)!=(location.pathname+location.search)&&
+ !a.hasAttribute('download')&&!BAD.test(decodeURIComponent(a.pathname+a.search)+' '+a.textContent+' '+a.className+' '+a.id)}catch(e){return false}}
+function next(){var r=document.querySelector('a[rel~="next"][href]');if(ok(r))return r.href;
+ var as=document.querySelectorAll('a[href]');
+ for(var k=0;k<as.length;k++){var a=as[k],im=a.querySelector('img[alt]');
+  if([a.textContent,a.title,a.getAttribute('aria-label'),im&&im.alt].some(function(s){return s&&TXT.test(s.trim())})&&ok(a))return a.href}
+ return null}
+function bigs(){return [].filter.call(document.images,function(i){return i.naturalWidth>=350&&i.naturalHeight>=500})}
+var done=0,keep=[];window.__cvNextKeep=keep;
+function go(){if(done)return;
+ var d=document.scrollingElement||document.documentElement;if(window.scrollY+window.innerHeight<d.scrollHeight*0.5)return;
+ if(navigator.connection&&navigator.connection.saveData){done=1;return}
+ var b=bigs();if(b.length<3)return;var u=next();if(!u)return;done=1;
+ var hosts={},cur={};b.forEach(function(i){try{hosts[new URL(i.currentSrc||i.src).host]=1}catch(e){}});
+ [].forEach.call(document.images,function(i){cur[i.currentSrc||i.src]=1});
+ fetch(u,{credentials:'include',priority:'low'}).then(function(r){
+  if(!r.ok||new URL(r.url).origin!=location.origin||!/html/i.test(r.headers.get('content-type')||''))return '';return r.text()}).then(function(t){
+  if(!t)return;var doc=new DOMParser().parseFromString(t,'text/html'),n=0;
+  [].some.call(doc.querySelectorAll('img'),function(i){var s=null;
+   for(var k=0;k<N.length&&!s;k++){var v=i.getAttribute(N[k]);if(v&&/^(https?:)?\/\/|^\/|\.(jpe?g|png|webp|gif)/i.test(v))s=v}
+   s=s||i.getAttribute('src');if(!s||/^data:/i.test(s))return false;
+   try{s=new URL(s.trim(),u).href;if(cur[s]||!hosts[new URL(s).host])return false}catch(e){return false}
+   cur[s]=1;var g=new Image();try{g.fetchPriority='low'}catch(e){}g.src=s;keep.push(g);return ++n>=6})}).catch(function(){})}
+var p=0;window.addEventListener('scroll',function(){if(p||done)return;p=1;setTimeout(function(){p=0;go()},500)},{passive:true});
 })()"""
 
     /** 우회를 막 배운 서버([domain]과 하위 도메인)의 못 받은 그림만 다시 요청(페이지 전체를 다시 불러오지 않음) */

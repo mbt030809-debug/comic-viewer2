@@ -33,7 +33,30 @@ class StreamCatcher {
     /** 최근 HLS/DASH 목록(영상마다 하나, 화질별 하위 목록은 빼고). 최신이 뒤 */
     private val lists = ArrayList<Stream>()
 
-    fun reset() { stream = null; drm = false; lastTime = 0.0; lastTimeAt = 0L; synchronized(lists) { lists.clear() } }
+    private class Kept(val stream: Stream?, val drm: Boolean, val lists: List<Stream>)
+    private var page: String? = null
+    /** 떠난 페이지의 영상 주소(최근 8곳). 뒤로 가서 되살아난 페이지는 영상을 다시 요청하지 않으므로 [restore]로 돌려준다 */
+    private val past = LinkedHashMap<String, Kept>()
+
+    /** 새 페이지([url]) 시작 */
+    fun reset(url: String) {
+        val ls = synchronized(lists) { lists.toList().also { lists.clear() } }
+        page?.let { p ->
+            if (stream != null || drm || ls.isNotEmpty()) {
+                past.remove(p); past[p] = Kept(stream, drm, ls)
+                if (past.size > 8) past.remove(past.keys.first())
+            }
+        }
+        page = url
+        stream = null; drm = false; lastTime = 0.0; lastTimeAt = 0L
+    }
+
+    /** 메모리에서 되살아난 페이지의 영상 주소를 돌려놓는다([reset] 바로 뒤에 부른다) */
+    fun restore(url: String) {
+        val k = past[url] ?: return
+        stream = k.stream; drm = k.drm
+        synchronized(lists) { lists.clear(); lists.addAll(k.lists) }
+    }
 
     fun onRequest(url: String, path: String?, headers: Map<String, String>?) {
         if (headers != null) synchronized(reqHeaders) { reqHeaders[url] = headers }
@@ -112,5 +135,35 @@ class StreamCatcher {
         c.setRequestProperty("User-Agent", ua)
         CookieManager.getInstance().getCookie(u)?.let { c.setRequestProperty("Cookie", it) }
         return try { c.inputStream.use { String(it.readBytes()) } } finally { c.disconnect() }
+    }
+
+    companion object {
+        private val warmed = HashMap<String, Long>()
+        private val warmExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r).apply { isDaemon = true } }
+
+        /**
+         * 영상 서버와 미리 연결해 둔다(주소 풀이·TLS). 앱 플레이어가 같은 연결을 이어 써서 첫 요청이 빨라진다.
+         * 서버 첫 주소에 HEAD만 보낸다: 영상 주소의 일회용 토큰을 쓰지 않고 쿠키·헤더도 보내지 않음. 서버마다 1분에 한 번
+         */
+        fun warm(url: String) {
+            val u = runCatching { URL(url) }.getOrNull() ?: return
+            if ((u.protocol != "http" && u.protocol != "https") || com.example.comicviewer.data.AdHosts.isAd(u.host)) return
+            val key = u.protocol + "://" + u.authority.substringAfterLast('@')
+            val now = android.os.SystemClock.uptimeMillis()
+            synchronized(warmed) {
+                if (now - (warmed[key] ?: -60_000L) < 60_000) return
+                if (warmed.size > 100) warmed.clear()
+                warmed[key] = now
+            }
+            warmExec.execute {
+                runCatching {
+                    val c = URL("$key/").openConnection() as HttpURLConnection
+                    c.requestMethod = "HEAD"; c.instanceFollowRedirects = false
+                    c.connectTimeout = 3000; c.readTimeout = 3000
+                    c.responseCode // 끊지 않고 두면 연결이 남아 다시 쓰인다
+                    (if (c.responseCode >= 400) c.errorStream else c.inputStream)?.close()
+                }
+            }
+        }
     }
 }
