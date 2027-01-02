@@ -58,19 +58,35 @@ object SnapEngine {
 
     /**
      * 컷 사이 여백 목록 [top, bottom](css, 위에서부터). [bandsOf]와 달리 '경계 멈춤' 설정의 최소 높이로 거르지 않아
-     * 긴 그림 안의 좁은 여백도 들어간다. 그림이 맞닿은 자리는 컷 중간을 자른 것일 수 있어 여백으로 보지 않는다
+     * 긴 그림 안의 좁은 여백도 들어간다. 그림이 시작하는 자리도 높이 0인 경계([2] = [JOIN])로 넣는다.
+     * 단, 한 그림을 잘라 놓은 이어진 조각이면 컷 중간이므로 넣지 않는다
      */
     fun guttersOf(p: Parsed, analyzer: BandAnalyzer, prefs: AppPrefs): List<FloatArray> {
         val raw = ArrayList<FloatArray>()
+        val joins = ArrayList<Float>()
         var maxBottom = Float.NEGATIVE_INFINITY
+        var above: Img? = null // 바로 위 그림(가장 아래까지 내려온 것)
         for (im in p.imgs) {
             analyzer.cached(im.src, prefs.colorTol, prefs.blackL, prefs.blackW)
                 ?.forEach { raw.add(floatArrayOf(im.t + it[0] * im.h, im.t + it[1] * im.h, it[2])) }
             val gap = im.t - maxBottom
             if (gap > 0f && gap <= 400f && p.blk.none { it[0] < im.t && it[0] + it[1] > maxBottom }) raw.add(floatArrayOf(maxBottom, im.t, 0f))
-            maxBottom = maxOf(maxBottom, im.t + im.h)
+            // 옆으로 나란하거나 겹친 그림(gap < -2)은 새 경계가 아님
+            if (gap > 2f || (gap >= -2f && above?.let { analyzer.continues(it.src, im.src) } != true)) joins.add(im.t)
+            if (im.t + im.h > maxBottom) { maxBottom = im.t + im.h; above = im }
         }
-        return mergeGutters(raw)
+        return addJoins(mergeGutters(raw), joins)
+    }
+
+    /** 그림 시작 자리를 경계로 더한다. 여백에 닿아 있으면 따로 넣지 않고 그 여백을 확실한 경계로 올린다 */
+    fun addJoins(gutters: List<FloatArray>, joins: List<Float>): List<FloatArray> {
+        val out = ArrayList(gutters)
+        for (y in joins) {
+            val g = gutters.firstOrNull { y >= it[0] - 2f && y <= it[1] + THIN }
+            if (g != null) g[2] = JOIN else out.add(floatArrayOf(y, y, JOIN))
+        }
+        out.sortBy { it[0] }
+        return out
     }
 
     /** 맞닿은 띠를 합친다. 색이 바뀐 띠([2] = 1)는 합치지 않는다: 그라데이션이나 컷의 단색 배경이 여백에 딸려 들어가지 않게([bandsOf]와 같은 기준) */
@@ -86,6 +102,7 @@ object SnapEngine {
 
     private const val THIN = 12f  // 이보다 좁으면 글줄 사이 틈일 수 있어 경계로 보지 않음
     private const val CLEAR = 24f // 이만큼 넓으면 확실한 컷 경계
+    private const val JOIN = 2f   // 경계의 [2]: 그림이 시작하는 자리(높이와 상관없이 확실한 경계)
 
     /**
      * 컷 경계에 맞춘 다음 화면 맨 위(css). 지금 화면([c]~[c]+[vh])에서 아직 안 보인 내용은 건너뛰지 않는다.
@@ -93,15 +110,16 @@ object SnapEngine {
      * 2. 컷이 화면보다 길면 컷 끝을 화면 맨 아래에. 한 번에 못 가면 비슷한 거리로 둘로 나누고, 끝이 멀면 85%
      */
     fun nextCut(gutters: List<FloatArray>, c: Float, vh: Float): Float {
+        val bottom = c + vh + 2f // 스크롤은 px 로 버려져 화면 아래에 맞춘 경계가 살짝 밑에 남을 수 있음
         fun pad(g: FloatArray) = minOf(12f, (g[1] - g[0]) / 2f)
         fun head(g: FloatArray) = g[1] - pad(g)
-        fun last(minH: Float) = gutters.lastOrNull { it[1] - it[0] >= minH && it[0] <= c + vh && head(it) >= c + 0.12f * vh }
+        fun last(minH: Float) = gutters.lastOrNull { (it[2] == JOIN || it[1] - it[0] >= minH) && it[0] <= bottom && head(it) >= c + 0.12f * vh }
         /** 그 여백 다음 컷이 지금은 아래가 잘렸지만 첫머리를 맨 위로 올리면 다 보이는지(이미 다 보이는 컷은 아님) */
-        fun fits(g: FloatArray) = gutters.firstOrNull { it[0] > g[1] }?.let { it[0] > c + vh && it[0] <= head(g) + vh } == true
+        fun fits(g: FloatArray) = gutters.firstOrNull { it[0] > g[1] }?.let { it[0] > bottom && it[0] <= head(g) + vh } == true
         val clear = last(CLEAR); val thin = last(THIN)
         if (clear != null && (head(clear) >= c + 0.5f * vh || fits(clear))) return head(clear)
         if (thin != null && (head(thin) >= c + 0.25f * vh || fits(thin))) return head(thin)
-        val end = gutters.firstOrNull { it[0] > c + vh } ?: return c + 0.85f * vh
+        val end = gutters.firstOrNull { it[0] > bottom } ?: return c + 0.85f * vh
         val d = end[0] + pad(end) - vh - c
         return c + when {
             d < 0.2f * vh -> 0.5f * vh

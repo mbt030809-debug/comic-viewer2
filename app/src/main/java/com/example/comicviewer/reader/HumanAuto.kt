@@ -158,8 +158,16 @@ class HumanAuto(private val a: MainActivity) {
         return (dens(c, s) * (s - c) / 3f + dens(s, c + vh) * (c + vh - s)) / vh
     }
 
-    private fun readTime(c: Float, vh: Float) =
-        (baseSec() * load(amount(c, vh)) * (0.88f + Random.nextFloat() * 0.24f)).coerceAtMost(15f)
+    /** B의 경계 멈춤은 보정값이 작거나 이미 본 부분이 많아도, 정한 시간의 60%(최소 0.5초)는 쉰다. 안 그러면 경계를 그냥 지나는 것처럼 보임 */
+    private fun readTime(c: Float, vh: Float): Float {
+        val t = (baseSec() * load(amount(c, vh)) * (0.88f + Random.nextFloat() * 0.24f)).coerceAtMost(15f)
+        return if (mode == 2 && edge) maxOf(t, 0.06f * readTenths, 0.5f) else t
+    }
+
+    /** 다음 멈출 곳을 정하는 데 쓰는 그림(지금 화면과 그 아래 한 화면)의 경계 분석이 아직 안 끝났는지 */
+    private fun scanning(c: Float, vh: Float) = parsed?.imgs?.any {
+        it.t <= c + 2f * vh && it.t + it.h >= c && a.analyzer.isPending(it.src, a.prefs.colorTol, a.prefs.blackL, a.prefs.blackW)
+    } == true
 
     /** 흐름 속도(px/s): 보통 내용이면 화면 85%를 (기준시간 + 0.3초)에 지나감(B와 같은 빠르기). 여백 최대 4배, 꽉 참 약 0.4배 */
     private fun speedOf(d: Float) = 0.85f * a.bars.visibleH(true) / (baseSec() + 0.3f) * (0.45f / (0.1f + d)).coerceIn(0.35f, 4f)
@@ -208,15 +216,19 @@ class HumanAuto(private val a: MainActivity) {
         return c + 0.85f * vh
     }
 
-    private fun moveTo(target: Float?, g: Int, fast: Boolean, waited: Int = 0) {
+    private fun moveTo(target: Float?, g: Int, fast: Boolean, waited: Int = 0, scan: Int = 0) {
         refresh {
             val c = cur(); val vh = viewH()
+            // 경계를 모른 채 넘기면 컷 중간에 서므로, 분석을 2.5초까지 기다린다
+            if (target == null && mode == 2 && edge && scan < 2500 && scanning(c, vh)) {
+                later(0.2f, g) { moveTo(null, g, fast, waited, scan + 200) }; return@refresh
+            }
             val maxTop = a.web.contentHeight - vh
             val t = (target ?: boundary(c, vh)).coerceAtMost(maxTop)
             if (t <= c + 2f) { finishOrWait(g); return@refresh }
             loaded(t, t + vh) { ok ->
                 if (g != gen || !running || paused) return@loaded
-                if (!ok && waited < 5000) { later(0.3f, g) { moveTo(target, g, fast, waited + 300) }; return@loaded }
+                if (!ok && waited < 5000) { later(0.3f, g) { moveTo(target, g, fast, waited + 300, scan) }; return@loaded }
                 val distCss = t - c
                 seenTo = c + vh; movedTo = t
                 val ms = if (fast) (150 + 0.15f * distCss).coerceIn(180f, 400f) else (180 + 0.3f * distCss).coerceIn(220f, 550f)

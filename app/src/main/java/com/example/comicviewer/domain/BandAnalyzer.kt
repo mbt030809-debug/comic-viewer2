@@ -31,6 +31,15 @@ class BandAnalyzer {
 
     private fun key(url: String, tol: Int, left: Int, width: Int) = "$tol|$left|$width|$url"
     fun cached(url: String, tol: Int, left: Int, width: Int): List<FloatArray>? = cache[key(url, tol, left, width)]
+    /** 내려받기·분석을 기다리는 중인지(실패했거나 맡긴 적이 없으면 false) */
+    fun isPending(url: String, tol: Int, left: Int, width: Int) = pending.contains(key(url, tol, left, width))
+
+    private val edges = ConcurrentHashMap<String, Array<FloatArray>>() // url -> [맨 윗줄, 맨 아랫줄] 밝기
+    /** [upper] 바로 밑에 붙은 [lower]가 한 그림을 잘라 놓은 이어진 조각인지. 아직 모르면 false */
+    fun continues(upper: String, lower: String): Boolean {
+        val u = edges[upper] ?: return false; val l = edges[lower] ?: return false
+        return sameRow(u[1], l[0])
+    }
     fun shutdown() { pool.shutdownNow() }
 
     /** 대기 중인 분석을 모두 취소(페이지 이동 시). 진행 중이던 것은 결과를 버림 */
@@ -51,7 +60,9 @@ class BandAnalyzer {
         try {
             pool.execute {
                 try {
-                    cache[k] = bands(bitmapFor(url, referer), tol, left, width)
+                    val bmp = bitmapFor(url, referer)
+                    edges[url] = arrayOf(rowOf(bmp, 0), rowOf(bmp, bmp.height - 1))
+                    cache[k] = bands(bmp, tol, left, width)
                     failures.remove(k)
                 } catch (_: Throwable) {
                     val f = failures.getOrPut(k) { longArrayOf(0, 0) }
@@ -180,5 +191,29 @@ class BandAnalyzer {
 
     companion object {
         @Volatile var userAgent = ""
+
+        private const val CELLS = 48
+
+        /** 한 줄을 [CELLS]칸 평균 밝기(0~255)로 */
+        private fun rowOf(bmp: Bitmap, y: Int): FloatArray {
+            val w = bmp.width
+            val row = IntArray(w)
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            return FloatArray(CELLS) { i ->
+                val x0 = i * w / CELLS; val x1 = maxOf(x0 + 1, (i + 1) * w / CELLS)
+                var s = 0f
+                for (x in x0 until x1) { val p = row[x]; s += (((p shr 16) and 255) * 3 + ((p shr 8) and 255) * 6 + (p and 255)) / 10f }
+                s / (x1 - x0)
+            }
+        }
+
+        /** 맞닿은 두 줄이 이어진 그림인지: 줄 안의 밝기 변화에 비해 두 줄 차이가 작을 때. 단색 줄끼리는 이어졌다고 보지 않는다 */
+        fun sameRow(a: FloatArray, b: FloatArray): Boolean {
+            fun spread(r: FloatArray): Float { val m = r.average().toFloat(); return r.map { abs(it - m) }.average().toFloat() }
+            val sp = maxOf(spread(a), spread(b))
+            if (sp < 3f) return false
+            val diff = a.indices.map { abs(a[it] - b[it]) }.average().toFloat()
+            return diff <= 14f && diff <= 0.5f * sp
+        }
     }
 }
